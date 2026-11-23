@@ -62,6 +62,7 @@ dev = [
     "pyproj>=3.7.2,<4.0.0",
     "pytest>=9.2.0,<10.0.0",
     "ruff==0.17.6", # Exact: versions change rules. Keep in sync with .pre-commit-config.yaml.
+    "earthengine-api>=1.7.53,<2.0.0",
 ]
 
 [tool.ruff]
