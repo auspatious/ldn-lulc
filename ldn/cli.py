@@ -10,6 +10,7 @@ from ldn.cli_geomad import geomad_app
 from ldn.cli_options import Dataset, GeomadVersion, LulcVersion, Sensor
 from ldn.cli_grid import grid_app
 from ldn.cli_lulc import lulc_app
+from ldn.cli_mosaic import mosaic_app
 from ldn.cli_stac import stac_app
 from ldn.cli_training import training_app
 from ldn.tasks import make_tasks
@@ -40,6 +41,7 @@ app.add_typer(grid_app, name="grid", help="Commands for working with the ODC Geo
 app.add_typer(lulc_app, name="lulc", help="Commands for LULC classification.")
 app.add_typer(training_app, name="training", help="Commands for generating training data.")
 app.add_typer(geomad_app, name="geomad", help="Commands for working with GeoMAD.")
+app.add_typer(mosaic_app, name="mosaic", help="Commands for making country mosaic COGs.")
 app.add_typer(stac_app, name="stac", help="Commands for making STAC collections and STAC-Geoparquet indexes.")
 
 
