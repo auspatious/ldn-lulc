@@ -21,9 +21,9 @@ from ldn.utils import (
     GEOMAD_VERSION,
     LULC_VERSION,
     SENSOR,
+    SOURCE_COOP_BUCKET,
     LdnError,
     dataset_prefix,
-    get_env_var,
     get_public_url_base,
     get_stac_geoparquet_key,
     is_bucket_source_coop,
@@ -62,7 +62,6 @@ def _run_create_collection(
             license="CC-BY-4.0",
             keywords=["Landsat", "GeoMAD", "Pacific"],
             stac_extensions=[PROCESSING_EXTENSION],
-            # stac_version="1.1.0", # Automatic from pystac.
             providers=stac_providers(dataset, source_coop),
             summaries=Summaries(
                 {
@@ -146,8 +145,8 @@ def create_collection(
         ),
     ] = None,
     bucket: Annotated[
-        str | None, typer.Option(help="S3 bucket to read the data from and write the collection JSON to.")
-    ] = None,
+        str, typer.Option(help="S3 bucket to read the data from and write the collection JSON to.")
+    ] = SOURCE_COOP_BUCKET,
     sensor: Annotated[str, typer.Option(help="Sensor name, e.g. 'ls' for Landsat.")] = SENSOR,
     geomad_version: Annotated[
         str, typer.Option(help="Version of the GeoMAD data to use for calculating extents, e.g. '0-0-1'.")
@@ -166,7 +165,6 @@ def create_collection(
     ] = False,
 ):
     """Create and write a STAC collection JSON for the specified dataset."""
-    bucket = bucket or get_env_var("BUCKET")  # Default
 
     if single_region and not product_owner:
         raise LdnError("product_owner must be provided when single_region is True.")

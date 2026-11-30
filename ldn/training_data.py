@@ -43,13 +43,13 @@ from ldn.utils import (
     LULC_DATASET_ID,
     LULC_NODATA,
     SENSOR,
+    SOURCE_COOP_BUCKET,
     TEST_DATA_VERSION,
     TRAINING_DATA_VERSION,
     WGS84,
     LdnError,
     dataset_prefix,
     get_analysis_epsg,
-    get_env_var,
     get_public_url_base,
     is_bucket_source_coop,
     owner_for_region,
@@ -775,15 +775,8 @@ def generate_training_data(
         TRAINING_DATA_VERSION, help=f"Version (default: {TRAINING_DATA_VERSION})"
     ),
     geomad_version: str = typer.Option(GEOMAD_VERSION, help=f"Geomad version (default: {GEOMAD_VERSION})"),
-    geomad_bucket: Annotated[
-        str, typer.Option(help="S3 bucket for GeoMAD data. Defaults to Source.Coop.")
-    ] = "us-west-2.opendata.source.coop",
-    output_bucket: Annotated[
-        str | None,
-        typer.Option(
-            help="S3 bucket for output data. Defaults to BUCKET env var which should be the Auspatious LDN bucket."
-        ),
-    ] = None,
+    geomad_bucket: Annotated[str, typer.Option(help="S3 bucket for GeoMAD data.")] = SOURCE_COOP_BUCKET,
+    output_bucket: Annotated[str, typer.Option(help="S3 bucket for output data.")] = SOURCE_COOP_BUCKET,
     # TODO: Refactor so country data doesn't need to be passed. Not sure how.
     country_name: str = typer.Option(..., help="Country name (e.g. Fiji)"),
     country_code: str = typer.Option(..., help="Country ISO3 code (e.g. FJI)"),
@@ -815,9 +808,6 @@ def generate_training_data(
     """Generate training or test data for LULC classification.
     Read geomad from any bucket and write the data to any bucket.
     """
-    output_bucket = output_bucket or get_env_var("BUCKET")  # Default
-    if not output_bucket or not geomad_bucket:
-        raise LdnError("Output bucket and GeoMAD bucket must be set.")
     country_of_interest = {country_name: country_code}
     # Other years have at most 1 LULC product, so nothing to agree with. Fail before any S3 checks or loading.
     if not 2017 <= int(year) <= 2021:

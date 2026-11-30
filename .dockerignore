@@ -3,3 +3,6 @@ in/
 out/
 cache/
 bucket/
+
+.env
+.env.example

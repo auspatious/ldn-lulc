@@ -13,7 +13,17 @@
 # You need to manually set AWS_PROFILE first.
 -include .env
 export
-echo "Using AWS_PROFILE=$(AWS_PROFILE) and BUCKET=$(BUCKET)";
+
+DEP_STAGING_BUCKET ?= dep-public-staging
+# DEP_PUBLIC_BUCKET ?= dep-public-data
+SOURCE_COOP_BUCKET ?= us-west-2.opendata.source.coop
+
+echo-env:
+	@echo "AWS_PROFILE=$(AWS_PROFILE)"
+# TODO: Add these for processing:
+# 	@echo "IMAGE_TAG=$(IMAGE_TAG)"
+# 	@echo "COMMIT=$(COMMIT)"
+# 	@echo "IMAGE_REPO=$(IMAGE_REPO)"
 
 aws-login:
 	unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN && \
@@ -52,17 +62,8 @@ print-tasks-test-dep-staging:
 		--geomad-version 0-3-1-test \
 		--dataset geomad \
 		--no-overwrite \
-		--bucket dep-public-staging;
+		--bucket $(DEP_STAGING_BUCKET);
 
-geomad-test-ausp:
-	ldn geomad run \
-		--tile-id 064_020 \
-		--region pacific \
-		--year 2000 \
-		--version 0-3-1-test \
-		--decimated \
-		--bucket data.ldn.auspatious.com \
-		--overwrite;
 
 # To test Antimeridian, use Pacific tiles:
 # 065_020 (just before the antimeridian)
@@ -78,32 +79,20 @@ geomad-test-dep-staging:
 				--version 0-3-1-test \
 				--collection-url-root="https://stac.staging.digitalearthpacific.io/collections" \
 				--decimated \
-				--bucket dep-public-staging \
+				--bucket $(DEP_STAGING_BUCKET) \
 				--no-overwrite; \
 		done; \
 	done;
 
-index-geomad-test-ausp:
-	ldn index-to-stac-geoparquet \
-	--dataset geomad \
-	--geomad-version 0-3-1-test \
-	--no-single-region \
-	--bucket data.ldn.auspatious.com;
 index-geomad-test-dep-staging:
 	ldn index-to-stac-geoparquet \
 	--dataset geomad \
 	--geomad-version 0-3-1-test \
 	--single-region \
 	--product-owner dep \
-	--bucket dep-public-staging;
+	--bucket $(DEP_STAGING_BUCKET);
 
-collection-geomad-test-ausp:
-	ldn collection create-collection \
-	--dataset geomad \
-	--geomad-version 0-3-1-test \
-	--no-single-region \
-	--bucket data.ldn.auspatious.com \
-	--no-has-stac-api;
+# TODO: Collections in this repo are just for Source.Coop. DEP collections are controlled by dep-stac.
 collection-geomad-test-dep-staging:
 	ldn collection create-collection \
 	--dataset geomad \
@@ -111,7 +100,7 @@ collection-geomad-test-dep-staging:
 	--url-root="https://stac.staging.digitalearthpacific.io" \
 	--single-region \
 	--product-owner dep \
-	--bucket dep-public-staging \
+	--bucket $(DEP_STAGING_BUCKET) \
 	--has-stac-api;
 
 
@@ -129,9 +118,9 @@ define generate_samples
 		country_name=$$(echo $$site | cut -d: -f3 | tr '_' ' '); \
 		country_code=$$(echo $$site | cut -d: -f4); \
 		if [ "$$region" = pacific ]; then \
-			geomad_args="--geomad-bucket dep-public-staging --single-region-geomad --product-owner-geomad dep"; \
+			geomad_args="--geomad-bucket $(DEP_STAGING_BUCKET) --single-region-geomad --product-owner-geomad dep"; \
 		else \
-			geomad_args="--geomad-bucket us-west-2.opendata.source.coop --no-single-region-geomad"; \
+			geomad_args="--geomad-bucket $(SOURCE_COOP_BUCKET) --no-single-region-geomad"; \
 		fi; \
 		ldn training generate-training-data \
 			--tile-id $$tile_id \
@@ -141,7 +130,7 @@ define generate_samples
 			--country-code "$$country_code" \
 			--geomad-version 0-2-1 \
 			$$geomad_args \
-			--output-bucket dep-public-staging \
+			--output-bucket $(DEP_STAGING_BUCKET) \
 			--single-region-output \
 			--product-owner-output dep \
 			--split $(2) \
@@ -178,7 +167,7 @@ print-tasks-lulc-2000-non-pacific:
 		--geomad-version 0-2-1 \
 		--dataset lulc \
 		--no-overwrite \
-		--bucket dep-public-staging;
+		--bucket $(DEP_STAGING_BUCKET);
 
 
 # Classify
@@ -192,9 +181,9 @@ lulc-predict-test:
 		tile_id=$$(echo $$site | cut -d: -f1); \
 		region=$$(echo $$site | cut -d: -f2); \
 		if [ "$$region" = pacific ]; then \
-			geomad_args="--geomad-bucket dep-public-staging --product-owner dep --single-region-geomad"; \
+			geomad_args="--geomad-bucket $(DEP_STAGING_BUCKET) --product-owner dep --single-region-geomad"; \
 		else \
-			geomad_args="--geomad-bucket us-west-2.opendata.source.coop --product-owner ci --no-single-region-geomad"; \
+			geomad_args="--geomad-bucket $(SOURCE_COOP_BUCKET) --product-owner ci --no-single-region-geomad"; \
 		fi; \
 		for year in 2020; do \
 			ldn lulc run \
@@ -204,7 +193,7 @@ lulc-predict-test:
 				--version 0-2-2 \
 				--geomad-version 0-2-1 \
 				$$geomad_args \
-				--output-bucket dep-public-staging \
+				--output-bucket $(DEP_STAGING_BUCKET) \
 				--model-path="/Users/wj/Projects/ldn-lulc/ldn-lulc/ldn/models/0-2-2/lulc_random_forest_model.joblib" \
 				--no-overwrite; \
 		done; \
@@ -217,14 +206,14 @@ index-lulc-test-dep-staging:
 	--lulc-version 0-2-2 \
 	--single-region \
 	--product-owner dep \
-	--bucket dep-public-staging;
+	--bucket $(DEP_STAGING_BUCKET);
 index-lulc-test-dep-staging-ci:
 	ldn index-to-stac-geoparquet \
 	--dataset lulc \
 	--lulc-version 0-2-2 \
 	--single-region \
 	--product-owner ci \
-	--bucket dep-public-staging;
+	--bucket $(DEP_STAGING_BUCKET);
 
 # Visualisation app.
 viz-install:
