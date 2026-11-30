@@ -6,10 +6,7 @@
 # PRs to any branch get linted, built, and tested,
 # but the image is only pushed when the code actually lands on main.
 #
-# Action SHAs pinned for supply chain security.
-# To update: visit each action's releases page, click the tag, and copy
-# the full 40-char commit SHA from the tag's commit link.
-# e.g. https://github.com/actions/checkout/releases/tag/v6.0.2
+# Action SHAs pinned for supply chain security. Dependabot keeps them up to date.
 name: LDN lint, build, test, and push Docker image to GHCR
 
 env:
@@ -19,7 +16,7 @@ env:
 on:
   workflow_dispatch: # Manual trigger from GitHub UI.
   pull_request: # Any PR to any branch.
-    paths:
+    paths: &paths
       # Limit what triggers the workflow to prevent unnecessary runs on unrelated changes.
       - "ldn/**"
       - "pyproject.toml"
@@ -29,16 +26,14 @@ on:
   push:
     branches:
       - main
-    paths:
-      # Limit what triggers the workflow to prevent unnecessary runs on unrelated changes.
-      - "ldn/**"
-      - "pyproject.toml"
-      - "uv.lock"
-      - "Dockerfile"
-      - ".github/workflows/ldn-lint-build-test-push.yml"
+    paths: *paths
   release:
     types:
       - published # Not "created", which also fires for drafts.
+
+# Read only by default. Jobs that need more ask for it.
+permissions:
+  contents: read
 
 # Cancel older runs of this workflow if a newer one is created.
 concurrency:
@@ -49,12 +44,17 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/ruff-action@0ce1b0bf8b818ef400413f810f8a11cdbda0034b # v4.0.0
+      # Ruff's version comes from pyproject.toml.
+      - uses: astral-sh/ruff-action@278981a28ce3188b1e39527901f38254bf3aac89 # v4.1.0
         with:
           src: "ldn"
+      - uses: astral-sh/ruff-action@278981a28ce3188b1e39527901f38254bf3aac89 # v4.1.0
+        with:
+          src: "ldn"
+          args: "format --check"
 
   build-test-push:
     runs-on: ubuntu-latest
@@ -63,15 +63,15 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5 # v4.1.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Log in to GHCR
         if: github.ref == 'refs/heads/main' || github.event_name == 'release'
-        uses: docker/login-action@650006c6eb7dba73a995cc03b0b2d7f5ca915bee # v4.2.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -89,11 +89,11 @@ jobs:
             echo "Release tag $RELEASE_TAG does not match pyproject.toml version v$VERSION"
             exit 1
           fi
-          echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
-          echo "SHORT_SHA=${GITHUB_SHA::7}" >> $GITHUB_OUTPUT
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "SHORT_SHA=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
       - name: Build test image
-        uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf # v7.2.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           target: test
@@ -106,7 +106,7 @@ jobs:
         run: docker run --rm ldn-lulc:test
 
       - name: Build production image
-        uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf # v7.2.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           target: final
@@ -129,14 +129,19 @@ jobs:
       # Main builds only get <version>-<short sha>. "latest" is the latest release.
       - name: Tag and push
         if: github.ref == 'refs/heads/main'
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.get_version.outputs.VERSION }}-${{ steps.get_version.outputs.SHORT_SHA }}
         run: |
-          docker tag ldn-lulc:latest ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.get_version.outputs.VERSION }}-${{ steps.get_version.outputs.SHORT_SHA }}
-          docker push ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.get_version.outputs.VERSION }}-${{ steps.get_version.outputs.SHORT_SHA }}
+          docker tag ldn-lulc:latest "$IMAGE"
+          docker push "$IMAGE"
 
       - name: Tag and push release
         if: github.event_name == 'release'
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          VERSION: ${{ steps.get_version.outputs.VERSION }}
         run: |
-          docker tag ldn-lulc:latest ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.get_version.outputs.VERSION }}
-          docker tag ldn-lulc:latest ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
-          docker push ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.get_version.outputs.VERSION }}
-          docker push ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+          for tag in "$VERSION" latest; do
+            docker tag ldn-lulc:latest "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
