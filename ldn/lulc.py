@@ -614,18 +614,6 @@ def run_classify_task(
                 loader=loader,
                 processor=processor,
                 providers=stac_providers(LULC_DATASET_ID, _is_source_coop),
-                processing_software=[
-                    "ldn",
-                    "dep-tools",
-                    "odc-stac",
-                    "odc-geo",
-                    "rasterio",  # TODO: Remove this now?
-                    "gdal",
-                    "numpy",
-                    "scipy",
-                    "xarray",
-                    "scikit-learn",
-                ],
                 update_item=partial(_add_lulc_stac_metadata, model_path=model_path, nodata_value=nodata_value),
                 used_items=processor.used_items,
                 logger=logger,
