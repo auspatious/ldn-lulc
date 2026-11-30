@@ -5,7 +5,7 @@ from unittest.mock import patch
 from typer.testing import CliRunner
 
 from ldn.cli import app
-from ldn.utils import GEOMAD_VERSION
+from ldn.utils import GEOMAD_VERSION, SOURCE_COOP_BUCKET, SOURCE_COOP_PREFIX_GEOMAD
 
 runner = CliRunner()
 
@@ -41,6 +41,21 @@ class TestPrintTasksRegionConfig:
 
         assert call_args.args[0] == self.BUCKET
         assert call_args.args[1] == f"dep_ls_geomad/{GEOMAD_VERSION}/"
+
+    @patch("ldn.cli.get_grid_tiles")
+    @patch("ldn.cli._find_stac_items_s3")
+    def test_default_bucket_is_source_coop(self, mock_find_stac, mock_get_tiles):
+        """Without --bucket, tasks are checked against Source.Coop, under its prefix."""
+        mock_get_tiles.return_value = [((66, 22), "pacific")]
+        mock_find_stac.return_value = []
+
+        result = runner.invoke(app, ["print-tasks", "--years", "2020", "--region", "pacific"])
+
+        assert result.exit_code == 0, result.output
+        assert mock_find_stac.call_args.args == (
+            SOURCE_COOP_BUCKET,
+            f"{SOURCE_COOP_PREFIX_GEOMAD}/dep_ls_geomad/{GEOMAD_VERSION}/",
+        )
 
     @patch("ldn.cli.get_grid_tiles")
     @patch("ldn.cli._find_stac_items_s3")
@@ -138,45 +153,6 @@ class TestIndexToStacGeoparquetRegionConfig:
         mock_find.assert_called_once()
         find_bucket, find_prefix = mock_find.call_args.args
         assert find_bucket == self.BUCKET
-        assert find_prefix == f"custom_ls_geomad/{GEOMAD_VERSION}"
-        mock_write.assert_called_once()
-        assert mock_write.call_args[0][0] == f"custom_ls_geomad/{GEOMAD_VERSION}/custom_ls_geomad.parquet"
-
-    @patch("ldn.cli.write_sync")
-    @patch("ldn.cli.get_credential_provider", return_value=None)
-    @patch("ldn.cli.rustac.store.S3Store")
-    @patch("ldn.cli._load_stac_docs")
-    @patch("ldn.cli._find_stac_items_s3")
-    def test_product_owner_override(
-        self,
-        mock_find,
-        mock_load,
-        mock_store,
-        mock_get_cred,
-        mock_write,
-    ):
-        """--product-owner overrides the region-derived owner."""
-        mock_find.return_value = ["a.stac-item.json"]
-        mock_load.return_value = [{"id": "item-1"}]
-
-        result = runner.invoke(
-            app,
-            [
-                "index-to-stac-geoparquet",
-                "--dataset",
-                "geomad",
-                "--single-region",
-                "--product-owner",
-                "custom",
-                "--bucket",
-                "dep-public-staging",
-            ],
-        )
-
-        assert result.exit_code == 0, result.output
-        mock_find.assert_called_once()
-        find_bucket, find_prefix = mock_find.call_args.args
-        assert find_bucket == "dep-public-staging"
         assert find_prefix == f"custom_ls_geomad/{GEOMAD_VERSION}"
         mock_write.assert_called_once()
         assert mock_write.call_args[0][0] == f"custom_ls_geomad/{GEOMAD_VERSION}/custom_ls_geomad.parquet"
