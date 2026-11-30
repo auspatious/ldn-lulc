@@ -55,20 +55,45 @@ One STAC item JSON file contains all the outputs for a tile and year. For exampl
 
 #### STAC metadata
 
-Each item records its provenance, so it describes itself without a collection:
+Each item has `created` (when it was processed) and links:
 
-- [Processing extension](https://github.com/stac-extensions/processing): `processing:version` (the ldn version),
-  `processing:software` (the exact package versions, and the commit for git dependencies) and `processing:datetime` (UTC).
-- Providers: Digital Earth Pacific (processor, and host when the data is not on Source Cooperative), Source Cooperative
-  (host), Auspatious (processor, with `processing:facility`, level and lineage), USGS and NASA.
-- Links:
-  - `derived_from` to each input item that was used. For GeoMAD, these are the Landsat scenes. For LULC, these are the
-    GeoMAD items of the tile and its neighbours, for the year and for each year used to fill gaps.
-  - The LULC model.
-  - The [visualisation](https://auspatious.github.io/ldn-lulc).
-- LULC only: the [classification extension](https://github.com/stac-extensions/classification) on the `classification`
-  asset describes each class (value, name, title, colour and nodata). The title of each `probability_{class value}`
-  asset is the name of its class.
+- `derived_from` to each input item that was used. For GeoMAD, these are the Landsat scenes. For LULC, these are the
+  GeoMAD items of the tile and its neighbours, for the year and for each year used to fill gaps.
+- The [visualisation](https://auspatious.github.io/ldn-lulc).
+
+`ldn stac create-collection` writes the Source.Coop collections, next to the STAC-Geoparquet (e.g.
+`auspatious/lulc-sids/ls_lulc/collection.json`). The Digital Earth Pacific collections are in
+[dep-stac](https://github.com/digitalearthpacific/dep-stac/tree/main/dep_collections). Fields shared by every item are
+only on the collection. Both collections have the providers: Digital Earth Pacific (processor), Source Cooperative
+(host), Auspatious (processor), USGS and NASA. The Auspatious provider has the
+[processing extension](https://github.com/stac-extensions/processing) fields: `processing:facility`, level, lineage,
+`processing:version` (the ldn version) and `processing:software` (the exact package versions, and the commit for git
+dependencies), as installed when the collection is made. The LULC collection also
+has:
+
+- `item_assets`: the [classification extension](https://github.com/stac-extensions/classification) on the
+  `classification` asset describes each class (value, name, title, colour and nodata), and each asset has a title.
+- A `derived_from` link to the model's STAC item.
+
+Each model version has a STAC item, written by `notebooks/1_Train_Model.ipynb` next to the model, locally in
+`ldn/models/{version}/` and in `dep_ls_lulc/models/{version}/` in `$BUCKET`, as
+`lulc_random_forest_model_{version}.stac-item.json`. Its properties are the hyperparameters, the class values (in
+the order of the `predict_proba` columns), the feature importances (which list the features in the model's input
+order), the training details and the test reports (overall and per region). Its assets are the model and the test
+confusion matrix.
+
+The item doesn't use the [Machine Learning Model (MLM) extension](https://github.com/stac-extensions/mlm) (v1.6.0),
+because it doesn't fit a random forest on derived features:
+
+- Input `bands` must also be defined as bands of the item. STAC 1.1 core `bands` would need to be in the item
+  properties, which the STAC 1.1 item schema doesn't allow. The other options are `eo:bands` or `raster:bands`, but the
+  features are spectral indices, terrain and focal statistics, not sensor or raster bands.
+- Input `variables` must be defined with the datacube extension, which needs dimensions with an extent. The model's
+  input is a table of pixels by features, with no spatial extent of its own.
+- Output `classification:classes` are validated against an older classification schema that requires a
+  `description` on every class.
+- The output data type should be the raw model result, before post-processing. Our classification is post-processed
+  (probability threshold and nodata), so its stored type doesn't match.
 
 ### Product 1. Geomedian with GeoMAD
 
@@ -164,7 +189,7 @@ Other sources have more years, but we only use cloud-optimised data (COGs with S
   STAC metadata from Impact Observatory. In 2024 IO is the only product, so there is no agreement.
 - ESA WorldCover has only 2020 and 2021 from all sources.
 
-More years show the model more conditions. For example, 2021 is a dry La Nina year in the central Pacific (see `plan-label-propagation2.md`).
+More years show the model more conditions. For example, 2021 is a dry La Nina year in the central Pacific.
 
 The pipeline reprojects the products onto the 30 m GeoMAD tile grid. Then it changes their classes to our 7-class `level1` typology (see `typology_mapping.yaml`). The training samples come from pixels where at least 2 products agree. Thus the two 10 m products (ESA WorldCover and IO) are downsampled, and ESA CCI is upsampled from 300 m.
 
@@ -284,7 +309,7 @@ Since 0-2-2, NDTI, BSI, northness, eastness and `elevation_tpi_51` are removed. 
 - Each fold holds out whole training tiles, with both years of a tile in the same fold (`StratifiedGroupKFold`, 5 folds, grouped by tile). This is like predicting an unseen tile. The folds are stratified so that each one has the hard classes, which are in few tiles. The test tiles are not used.
 - Out-of-bag (OOB) scores are not used. They score points with trees trained on their spatial neighbours, so they are optimistic (0-2-0: OOB 0.943, test F1 0.761).
 - Two scores: macro F1, and macro F1 over the hard classes (cropland, wetland and other). The chosen setting is the largest `min_samples_leaf` within one fold standard deviation of the best hard-class F1, because the fold spread is large.
-- The final model is refit on all training tiles with 500 trees and the chosen setting. The grid results go into `metrics.json` (`cv`).
+- The final model is refit on all training tiles with 500 trees and the chosen setting. The grid results go into the model's STAC item (`cv`).
 
 Model 0-2-1 uses `min_samples_leaf=10` and `class_weight="balanced"`: cross-validated macro F1 0.781 and hard-class F1 0.732. The model is about 650 MB. The full results are in `notebooks/LULC_Testing/reports_test/0-2-1/hyperparameter_grid.md`.
 
@@ -691,8 +716,8 @@ The action versions are pinned to full 40-character commit SHAs, not tags, for s
 
 The Docker image installs the dependencies with `uv sync --locked`. Thus the build fails if `uv.lock` does not agree
 with `pyproject.toml`. Run `uv lock` after you change the dependencies or the version. The git dependencies
-(`dep-tools` and `datacube-compute`) are pinned to commits in `[tool.uv.sources]`. STAC items record the installed
-commit in `processing:software`.
+(`dep-tools` and `datacube-compute`) are pinned to commits in `[tool.uv.sources]`. The STAC collections record the
+installed commit in `processing:software`.
 
 ### Releasing
 

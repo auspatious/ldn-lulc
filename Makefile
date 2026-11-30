@@ -8,7 +8,13 @@
 # 5. Run LULC classification for all tiles/years
 # 6. Run index LULC (STAC-Geoparquet)
 # 7. Create collection JSONs per dataset
-# 8. Visualisation app directly reads STAC-Geoparquets and COGs
+# 8. Visualisation app directly reads STAC-Geoparquets and COGs, just needs to point at the new version.
+
+# The process for Source.Coop is:
+# 1. Run a dataset for all tiles & years.
+# 2. Index the dataset to STAC-Geoparquet
+# 3. Create collection JSONs for the dataset
+# For DEP, the process is the same, except that collections are managed in the dep-stac repository.
 
 # You need to manually set AWS_PROFILE first.
 -include .env
@@ -97,22 +103,9 @@ index-geomad-test-dep-staging:
 	--product-owner dep \
 	--bucket dep-public-staging;
 
-collection-geomad-test-ausp:
-	ldn collection create-collection \
-	--dataset geomad \
-	--geomad-version 0-3-1-test \
-	--no-single-region \
-	--bucket data.ldn.auspatious.com \
-	--no-has-stac-api;
-collection-geomad-test-dep-staging:
-	ldn collection create-collection \
-	--dataset geomad \
-	--geomad-version 0-3-1-test \
-	--url-root="https://stac.staging.digitalearthpacific.io" \
-	--single-region \
-	--product-owner dep \
-	--bucket dep-public-staging \
-	--has-stac-api;
+# Collections are only made for Source.Coop. DEP collections are in https://github.com/digitalearthpacific/dep-stac
+collection-geomad-source-coop:
+	ldn stac create-collection --dataset geomad --geomad-version 0-2-1 --bucket us-west-2.opendata.source.coop;
 
 
 #### Training Data
@@ -225,6 +218,10 @@ index-lulc-test-dep-staging-ci:
 	--single-region \
 	--product-owner ci \
 	--bucket dep-public-staging;
+
+collection-lulc-source-coop:
+	ldn stac create-collection --dataset lulc --lulc-version 0-2-2 --model-version 0-2-2 \
+		--bucket us-west-2.opendata.source.coop;
 
 # Visualisation app.
 viz-install:

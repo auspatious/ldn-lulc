@@ -7,11 +7,10 @@ import numpy as np
 import pandas as pd
 import pytest
 import xarray as xr
-from pystac import Asset, Item
-from pystac.extensions.classification import ClassificationExtension
+from pystac import Item
 from sklearn.ensemble import RandomForestClassifier
 
-from ldn.lulc import GeomadSearcher, _add_lulc_stac_metadata, do_prediction, gap_fill, source_years
+from ldn.lulc import GeomadSearcher, do_prediction, gap_fill, source_years
 from ldn.utils import LdnError
 
 
@@ -172,26 +171,6 @@ class TestDoPredictionFeatureCheck:
     def test_missing_or_extra_features_raise(self, model, names, message):
         with pytest.raises(LdnError, match=message):
             do_prediction(self._features(*names), model, 0, 255)
-
-
-def test_add_lulc_stac_metadata():
-    """Model link, classification classes and asset titles are added, with nodata using the output nodata value."""
-    item = Item(id="t", geometry=None, bbox=None, datetime=datetime(2020, 1, 1), properties={})
-    for name in ["classification", "probability_1", "probability_5"]:
-        item.add_asset(name, Asset(href=f"{name}.tif"))
-    model_path = "https://example.com/dep_ls_lulc/models/0-2-0/lulc_random_forest_model.joblib"
-    _add_lulc_stac_metadata(item, model_path, nodata_value=0)
-
-    model_link = item.get_single_link("related")
-    assert (model_link.href, model_link.title) == (model_path, "LULC classification model 0-2-0")
-    assert item.assets["probability_1"].title == "Probability of Tree cover (%)"
-    assert item.assets["probability_5"].title == "Probability of Built-up (%)"
-    assert ClassificationExtension.get_schema_uri() in item.stac_extensions
-    classes = {c.name: c for c in ClassificationExtension.ext(item.assets["classification"]).classes}
-    assert len(classes) == 8
-    assert (classes["no_data"].value, classes["no_data"].nodata) == (0, True)
-    assert (classes["tree_cover"].value, classes["tree_cover"].title) == (1, "Tree cover")
-    assert classes["tree_cover"].color_hint == "006400"
 
 
 def test_probability_bands_are_named_by_class_value():

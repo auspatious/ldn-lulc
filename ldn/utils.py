@@ -315,6 +315,33 @@ def get_public_url_base(bucket: str) -> str:
     return get_pathstyle_url_base(bucket)
 
 
+def model_prefix(bucket: str, version: str) -> str:
+    """S3 key prefix of a model version's files and STAC item, written by the training notebook.
+
+    Args:
+        bucket: S3 bucket the model is in.
+        version: Model version, e.g. "0-2-1".
+
+    Returns:
+        Prefix like "dep_ls_lulc/models/0-2-1", or "auspatious/lulc-sids/dep_ls_lulc/models/0-2-1" on Source.Coop.
+    """
+    prefix = f"{dataset_prefix(PACIFIC_OWNER, SENSOR, LULC_DATASET_ID)}/models/{version}"
+    return f"{SOURCE_COOP_PREFIX_LULC}/{prefix}" if is_bucket_source_coop(bucket) else prefix
+
+
+def model_url_root(bucket: str, version: str) -> str:
+    """Public URL of the directory holding a model version's files and STAC item.
+
+    Args:
+        bucket: S3 bucket the model is in.
+        version: Model version, e.g. "0-2-1".
+
+    Returns:
+        URL like "https://s3.us-west-2.amazonaws.com/dep-public-staging/dep_ls_lulc/models/0-2-1".
+    """
+    return f"{get_public_url_base(bucket)}/{model_prefix(bucket, version)}"
+
+
 def load_stac_geoparquet_features(bucket: str, prefix: str) -> ItemCollection:
     """Load all STAC items from a STAC-geoparquet file.
 

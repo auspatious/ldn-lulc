@@ -19,7 +19,7 @@ from ldn.geomad import (
     InsufficientScenesError,
 )
 from ldn.grids import get_gridspec
-from ldn.raster import LANDSAT_OFFSET, LANDSAT_SCALE, AwsStacTask, build_pipeline_components, stac_providers
+from ldn.raster import LANDSAT_OFFSET, LANDSAT_SCALE, AwsStacTask, build_pipeline_components
 from ldn.utils import (
     GEOMAD_DATASET_ID,
     GEOMAD_VERSION,
@@ -193,7 +193,6 @@ def run(
 
     configure_s3_access_profile()  # Access must be configured here for Dask.
 
-    # TODO: Could this block be a function because it will be done in cli_collection.py?
     _is_source_coop = is_bucket_source_coop(bucket)
     public_url = get_public_url_base(bucket)
     if _is_source_coop:
@@ -270,18 +269,6 @@ def run(
                 searcher=searcher,
                 loader=loader,
                 processor=processor,
-                providers=stac_providers(GEOMAD_DATASET_ID, _is_source_coop),
-                processing_software=[
-                    "ldn",
-                    "dep-tools",
-                    "datacube-compute",
-                    "odc-stac",
-                    "odc-geo",
-                    "rasterio",  # TODO: Remove this now?
-                    "gdal",
-                    "numpy",
-                    "xarray",
-                ],
                 logger=logger,
                 writer=writer,
                 stac_creator=stac_creator,

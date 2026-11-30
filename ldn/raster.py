@@ -1,8 +1,5 @@
-import json
 import logging
 from collections.abc import Callable
-from datetime import UTC, datetime
-from importlib.metadata import distribution
 from itertools import groupby
 from typing import Literal
 
@@ -25,9 +22,8 @@ from odc.geo.geobox import GeoBox, bounding_box_in_pixel_domain
 from odc.geo.xr import assign_crs, xr_coords
 from odc.stac import load as stac_load
 from planetary_computer import sign_url
-from pystac import Item, ItemCollection, Link, Provider, ProviderRole
+from pystac import Item, ItemCollection, Link
 from pystac.extensions.projection import ProjectionExtension
-from pystac.utils import datetime_to_str
 from pystac_client import Client as PyStacClient
 from scipy.ndimage import uniform_filter
 from shapely.geometry import box, shape
@@ -36,7 +32,6 @@ from ldn.utils import (
     WGS84,
     LdnError,
     get_public_url_base,
-    source_coop_prefix,
 )
 
 logger = logging.getLogger(__name__)
@@ -582,15 +577,6 @@ def _antimeridian_safe_geometry(area: GeoBox, geometry: dict) -> dict:
     return fix_shape(geometry) if isinstance(bbox_across_180(area), tuple) else geometry
 
 
-# TODO: Use pystac's processing extension (and validate items with it) once the extension is supported by pystac
-# https://github.com/stac-extensions/processing
-# https://github.com/stac-utils/pystac/pull/1589
-# https://github.com/stac-utils/pystac/pull/1785
-PROCESSING_EXTENSION = "https://stac-extensions.github.io/processing/v1.3.0/schema.json"
-# Processing was done by Auspatious on Digital Earth Pacific infrastructure.
-PROCESSING_FACILITY = "Digital Earth Pacific"
-
-
 def visualisation_link() -> Link:
     """A link to the LDN LULC visualisation app, for STAC items and collections.
 
@@ -600,101 +586,6 @@ def visualisation_link() -> Link:
     return Link(
         rel="related", target="https://auspatious.github.io/ldn-lulc", media_type="text/html", title="Visualisation"
     )
-
-
-# Processing level and lineage of each dataset, recorded on the Auspatious provider.
-PROCESSING_LEVEL_LINEAGE = {
-    "geomad": {
-        "processing:level": "L3",
-        "processing:lineage": "Annual geometric median and median absolute deviations of Landsat Collection 2 Level-2 "
-        "surface reflectance",
-    },
-    "lulc": {
-        "processing:level": "L4",
-        "processing:lineage": "Random forest land use/land cover classification of annual Landsat GeoMAD, spectral "
-        "indices and Copernicus DEM terrain, trained on the agreement of ESA WorldCover, ESA CCI and Impact "
-        "Observatory land cover in 2020",
-    },
-}
-
-
-def stac_providers(dataset: Literal["geomad", "lulc"], source_coop: bool) -> list[Provider]:
-    """STAC providers for a dataset, shared by its collection and items so items describe themselves.
-
-    Digital Earth Pacific is always a processor, and the host unless the data is on Source Cooperative. Auspatious
-    is the processor on Digital Earth Pacific infrastructure, with the dataset's processing level and lineage.
-
-    Args:
-        dataset: Dataset ID, "geomad" or "lulc".
-        source_coop: Whether the data is hosted on Source Cooperative.
-
-    Returns:
-        List of STAC Providers.
-    """
-    return [
-        Provider(
-            name="Digital Earth Pacific",
-            roles=[ProviderRole.PROCESSOR] if source_coop else [ProviderRole.PROCESSOR, ProviderRole.HOST],
-            url="https://digitalearthpacific.org",
-        ),
-        *(
-            [
-                Provider(
-                    name="Source Cooperative",
-                    roles=[ProviderRole.HOST],
-                    url=f"https://source.coop/{source_coop_prefix(dataset)}",
-                )
-            ]
-            if source_coop
-            else []
-        ),
-        Provider(
-            name="Auspatious",
-            roles=[ProviderRole.PROCESSOR],
-            url="https://auspatious.com",
-            extra_fields={"processing:facility": PROCESSING_FACILITY, **PROCESSING_LEVEL_LINEAGE[dataset]},
-        ),
-        Provider(
-            name="USGS",
-            roles=[ProviderRole.PRODUCER, ProviderRole.PROCESSOR, ProviderRole.LICENSOR],
-            url="https://www.usgs.gov/landsat-missions/landsat-collection-2-level-2-science-products",
-        ),
-        Provider(name="NASA", roles=[ProviderRole.PRODUCER, ProviderRole.LICENSOR], url="https://www.nasa.gov/"),
-    ]
-
-
-def _installed_version(name: str) -> str:
-    """Return the installed version of a package, with the commit appended if it was installed from git.
-
-    Args:
-        name: Installed package name.
-
-    Returns:
-        Version string, e.g. "2.5.2" or "0.5.4+fb8667b40bff46caf34193fe522b35f607020196".
-    """
-    dist = distribution(name)
-    direct_url = json.loads(dist.read_text("direct_url.json") or "{}")
-    commit = direct_url.get("vcs_info", {}).get("commit_id")
-    return f"{dist.version}+{commit}" if commit else dist.version
-
-
-def _add_processing_extension(item: Item, software: list[str], providers: list[Provider]) -> None:
-    """Add processing extension fields and providers to a STAC item in place.
-
-    Records the ldn version (processing:version), software versions, the processing datetime in UTC, and the
-    providers (see stac_providers).
-
-    Args:
-        item: STAC item to update.
-        software: Installed package names whose versions are recorded in `processing:software`.
-        providers: STAC providers, from stac_providers.
-    """
-    if PROCESSING_EXTENSION not in item.stac_extensions:
-        item.stac_extensions.append(PROCESSING_EXTENSION)
-    item.properties["processing:version"] = _installed_version("ldn")
-    item.properties["processing:software"] = {name: _installed_version(name) for name in software}
-    item.properties["processing:datetime"] = datetime_to_str(datetime.now(UTC))
-    item.common_metadata.providers = providers
 
 
 # Shared by both GeoMAD creation and LULC classification tasks.
@@ -709,20 +600,14 @@ class AwsStacTask(AreaTask):
         searcher: Searcher,
         loader: StacLoader,
         processor: Processor,
-        processing_software: list[str],
-        providers: list[Provider],
         writer: AwsDsCogWriter,
         stac_creator: StacCreator,
-        update_item: Callable[[Item], None] | None = None,
         used_items: Callable[[ItemCollection], list[Item]] | None = None,
         logger: logging.Logger = logger,
     ):
         super().__init__(id, area, loader, processor, writer, logger)
         self.id = id
         self.searcher = searcher
-        self.processing_software = processing_software
-        self.providers = providers
-        self.update_item = update_item
         self.used_items = used_items
         self.stac_creator = stac_creator
         self.stac_writer = AwsStacWriter(itempath)
@@ -739,7 +624,6 @@ class AwsStacTask(AreaTask):
         stac_item = self.stac_creator.process(output_data, self.id)
         stac_item.bbox = _antimeridian_safe_bbox(self.area, stac_item.bbox)
         stac_item.geometry = _antimeridian_safe_geometry(self.area, stac_item.geometry)
-        _add_processing_extension(stac_item, self.processing_software, self.providers)
         stac_item.add_link(visualisation_link())
         # Link to the input items used (Landsat scenes for GeoMAD, GeoMAD items for LULC). Called after processing,
         # because only the processor knows which items it used.
@@ -748,8 +632,6 @@ class AwsStacTask(AreaTask):
         stac_item.add_links(
             [Link(rel="derived_from", target=href, media_type="application/geo+json") for href in input_hrefs]
         )
-        if self.update_item is not None:
-            self.update_item(stac_item)
         self.stac_writer.write(stac_item, self.id)
 
         return paths
