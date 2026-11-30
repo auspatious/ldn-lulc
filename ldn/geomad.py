@@ -1,5 +1,5 @@
+from collections.abc import Iterable
 from datetime import UTC, datetime
-from typing import Iterable, Tuple
 
 import numpy as np
 from datacube_compute import geomedian_with_mads
@@ -97,7 +97,7 @@ def mask_nodata(ds: Dataset, nodata_value: int = 0) -> Dataset:
 # TODO: Look into sr_qa_aerosol band for masking haze.
 def mask_qa_pixel(
     ds: Dataset,
-    filters: Iterable[Tuple[str, int]] | None = None,
+    filters: Iterable[tuple[str, int]] | None = None,
     mask_shadow: bool = True,
     nodata_value: int = 0,
 ) -> Dataset:
@@ -245,7 +245,7 @@ def mask_blue_white_cloud(
 
 def mask_nodata_clouds_saturated(
     ds: Dataset,
-    filters: Iterable[Tuple[str, int]] | None = None,
+    filters: Iterable[tuple[str, int]] | None = None,
     mask_shadow: bool = True,
 ) -> Dataset:
     # Only valid for LS8 and LS9, but we can still apply

@@ -1,6 +1,5 @@
 # spatial functions
 
-from typing import List
 
 import geopandas as gpd
 
@@ -47,7 +46,7 @@ country_code = {
 }
 
 
-def list_countries() -> List[str]:
+def list_countries() -> list[str]:
     """List available countries in the boundaries dataset.
 
     Returns:

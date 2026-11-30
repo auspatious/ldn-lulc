@@ -67,36 +67,36 @@ def _run_create_collection(
                 {
                     "gsd": [30],
                     "eo:bands": [
-                        dict(
-                            name=band,
-                            common_name=band,
-                            description=f"Median for {band} band",
-                            min=0,
-                            max=36_000,
-                            nodata=0,
-                        )
+                        {
+                            "name": band,
+                            "common_name": band,
+                            "description": f"Median for {band} band",
+                            "min": 0,
+                            "max": 36_000,
+                            "nodata": 0,
+                        }
                         for band in REFLECTANCE_BANDS
                     ]
                     + [
-                        dict(
-                            name=band,
-                            common_name=f"{mad_names[band]} MAD",
-                            description=f"{mad_names[band]} median absolute deviations across all bands",
-                            min=0,
-                            max=36_000,
-                            nodata=0,
-                        )
+                        {
+                            "name": band,
+                            "common_name": f"{mad_names[band]} MAD",
+                            "description": f"{mad_names[band]} median absolute deviations across all bands",
+                            "min": 0,
+                            "max": 36_000,
+                            "nodata": 0,
+                        }
                         for band in MAD_BANDS
                     ]
                     + [
-                        dict(
-                            name="count",
-                            common_name="Count clear",
-                            description="Count of clear observations",
-                            min=0,
-                            max=9999,
-                            nodata=9999,
-                        )
+                        {
+                            "name": "count",
+                            "common_name": "Count clear",
+                            "description": "Count of clear observations",
+                            "min": 0,
+                            "max": 9999,
+                            "nodata": 9999,
+                        }
                     ],
                     "platform": ["landsat-5", "landsat-7", "landsat-8", "landsat-9"],
                 },

@@ -4,7 +4,7 @@ import re
 from datetime import UTC
 from datetime import datetime as dt
 from functools import partial
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.request import urlopen
 
 import numpy as np
@@ -22,7 +22,6 @@ from pystac import Item, ItemCollection, Link
 from pystac.extensions.classification import ClassificationExtension
 from rustac import search_sync
 from sklearn.ensemble import RandomForestClassifier
-from typing_extensions import Annotated
 
 from ldn.aws import configure_s3_access_profile, s3_client
 from ldn.grids import get_gridspec
@@ -399,10 +398,10 @@ def _load_joblib_model(model_path: str):
 def _set_stac_properties(ds: xr.Dataset, year: str) -> xr.Dataset:
     """Set STAC temporal properties on the output LULC dataset."""
 
-    ds.attrs["stac_properties"] = dict(
-        datetime=f"{year}-06-30T00:00:00Z",
-        created=dt.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-    )
+    ds.attrs["stac_properties"] = {
+        "datetime": f"{year}-06-30T00:00:00Z",
+        "created": dt.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+    }
 
     return ds
 

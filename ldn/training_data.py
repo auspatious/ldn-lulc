@@ -565,7 +565,7 @@ def filter_outliers(samples: gpd.GeoDataFrame, cap: float = 0.05) -> gpd.GeoData
         samples.loc[idx[outlier_mask], "outlier"] = True
 
         logger.info(
-            f"{str(cls):30s} | n={n:4d} | k={best_k} | sil={best_score:.3f} "
+            f"{cls!s:30s} | n={n:4d} | k={best_k} | sil={best_score:.3f} "
             f"| outliers={outlier_mask.sum():4d} ({100 * outlier_mask.mean():.1f}%)"
         )
 
@@ -920,7 +920,7 @@ def search_and_load_geomad_indices_dem(
         slope, clipped to the intersection of the tile and the buffered country.
     """
     logger.info(f"Searching for GeoMAD item for tile {tile_id} and year {year}.")
-    if GEOMAD_VERSION != geomad_version:
+    if geomad_version != GEOMAD_VERSION:
         logger.info(f"Using overridden GeoMAD version {geomad_version} instead of default {GEOMAD_VERSION}")
     else:
         logger.info(f"Using latest GeoMAD version {GEOMAD_VERSION}")
@@ -932,7 +932,7 @@ def search_and_load_geomad_indices_dem(
     ).search()
     logger.info(f"Found GeoMAD item {geomad_items[0].id} and {len(geomad_items) - 1} neighbours for year {year}")
 
-    bands = [b for b in geomad_items[0].assets.keys() if b != "count"]
+    bands = [b for b in geomad_items[0].assets if b != "count"]
     logger.info(f"Loading bands: {bands}")
 
     # The tile geobox is the GeoMAD items' native grid, so this loads with no reprojection. Padded so focal

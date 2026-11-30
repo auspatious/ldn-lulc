@@ -1571,7 +1571,6 @@ dependencies = [
     { name = "scipy" },
     { name = "shapely" },
     { name = "typer" },
-    { name = "typing-extensions" },
     { name = "xarray" },
 ]
 
@@ -1620,7 +1619,6 @@ requires-dist = [
     { name = "scipy", specifier = ">=1.18.0,<2.0.0" },
     { name = "shapely", specifier = ">=2.1.2,<3.0.0" },
     { name = "typer", specifier = ">=0.29.3,<0.30.0" },
-    { name = "typing-extensions", specifier = ">=4.16.0,<5.0.0" },
     { name = "xarray", specifier = ">=2026.9.0" },
 ]
 

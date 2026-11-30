@@ -29,7 +29,7 @@ def get_standard_cmap():
 
 def get_standard_norm():
     ids = get_class_ids()
-    return BoundaryNorm(ids + [max(ids) + 1], len(ids))
+    return BoundaryNorm([*ids, max(ids) + 1], len(ids))
 
 
 # Given the source and target data, generate the parameters for sankey diagrams
