@@ -1,5 +1,4 @@
 import logging
-import os
 import re
 from typing import Literal
 
@@ -139,18 +138,11 @@ WGS84 = "EPSG:4326"
 # virtual hosted style: https://dep-public-staging.s3.us-west-2.amazonaws.com/key
 
 
+# Default bucket for every command. Make targets and Argo workflows pass DEP buckets explicitly.
+SOURCE_COOP_BUCKET = "us-west-2.opendata.source.coop"
 SOURCE_COOP_URL = "https://data.source.coop"  # Public URL. Just used for STAC metadata so users can read it easily.
 SOURCE_COOP_PREFIX_GEOMAD = "auspatious/geomad-sids"
 SOURCE_COOP_PREFIX_LULC = "auspatious/lulc-sids"
-
-
-def get_env_var(name: str) -> str:
-    """Return the value of the environment variable e.g. BUCKET."""
-    value = os.environ.get(name)
-    if not value:
-        raise LdnError(f"Requested '{name}' environment variable is not set.")
-    logger.info(f"Got environment variable '{name}' = '{value}'")
-    return value
 
 
 def is_bucket_source_coop(bucket: str) -> bool:

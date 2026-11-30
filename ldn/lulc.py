@@ -43,9 +43,9 @@ from ldn.utils import (
     LULC_NODATA,
     LULC_VERSION,
     SENSOR,
+    SOURCE_COOP_BUCKET,
     SOURCE_COOP_PREFIX_LULC,
     LdnError,
-    get_env_var,
     get_public_url_base,
     get_stac_geoparquet_key,
     get_stac_geoparquet_url,
@@ -459,12 +459,8 @@ def run_classify_task(
     geomad_version: Annotated[
         str, typer.Option(help=f"Version of the GeoMAD data to use e.g. '{GEOMAD_VERSION}'.")
     ] = GEOMAD_VERSION,
-    geomad_bucket: Annotated[
-        str | None, typer.Option(help="S3 bucket for GeoMAD data. Defaults to $GEOMAD_BUCKET.")
-    ] = None,
-    output_bucket: Annotated[
-        str | None, typer.Option(help="S3 bucket to write LULC data to. Defaults to $OUTPUT_BUCKET.")
-    ] = None,
+    geomad_bucket: Annotated[str, typer.Option(help="S3 bucket for GeoMAD data.")] = SOURCE_COOP_BUCKET,
+    output_bucket: Annotated[str, typer.Option(help="S3 bucket to write LULC data to.")] = SOURCE_COOP_BUCKET,
     product_owner: Annotated[str | None, typer.Option(help="Override the region-derived owner prefix.")] = None,
     model_path: Annotated[str, typer.Option(help="Model to use for LULC classification.")] = DEFAULT_MODEL_PATH,
     decimated: Annotated[bool, typer.Option(help="Lower resolution data for faster processing/testing.")] = False,
@@ -514,9 +510,6 @@ def run_classify_task(
     """
     if not 2000 <= int(year) <= 2025:
         raise LdnError("Year must be between 2000 and 2025.")
-
-    geomad_bucket = geomad_bucket or get_env_var("GEOMAD_BUCKET")
-    output_bucket = output_bucket or get_env_var("OUTPUT_BUCKET")
 
     logger.info(f"Starting processing. Tile ID: {tile_id}, Year: {year}, Region: {region}, Version: {version}.")
     logger.info(

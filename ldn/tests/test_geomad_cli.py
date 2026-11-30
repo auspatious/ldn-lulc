@@ -19,30 +19,24 @@ from ldn.utils import (
 SMOKE_CONFIGS = [
     {
         "id": "auspatious",
-        "BUCKET": "data.ldn.auspatious.com",
+        "bucket": "data.ldn.auspatious.com",
     },
     {
         "id": "private-bucket",
-        "BUCKET": "dep-public-staging",
+        "bucket": "dep-public-staging",
     },
 ]
 
 
 @pytest.fixture(params=SMOKE_CONFIGS, ids=[c["id"] for c in SMOKE_CONFIGS])
 def bucket_env(request, monkeypatch):
-    """Set per-bucket environment variables for the CLI smoke test."""
-    config = request.param
-
+    """Set AWS environment variables for moto, and return the bucket config for the CLI smoke test."""
     # moto requires credential env vars to be present.
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
     monkeypatch.setenv("AWS_SESSION_TOKEN", "testing")
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-west-2")
-
-    for k, v in config.items():
-        if k != "id":
-            monkeypatch.setenv(k, v)
-    yield config
+    yield request.param
 
 
 @pytest.fixture
@@ -51,7 +45,7 @@ def mock_s3(bucket_env):
     with mock_aws():
         s3 = boto3.client("s3", region_name="us-west-2")
         s3.create_bucket(
-            Bucket=bucket_env["BUCKET"],
+            Bucket=bucket_env["bucket"],
             CreateBucketConfiguration={"LocationConstraint": "us-west-2"},
         )
         yield s3
@@ -97,7 +91,7 @@ def runner():
 @pytest.fixture
 def stac_key(bucket_env):
     """Build expected STAC key for the test tile/year."""
-    bucket = bucket_env["BUCKET"]
+    bucket = bucket_env["bucket"]
     _is_source_coop = is_bucket_source_coop(bucket)
     tile_id_tuple = parse_tile_id(TILE_ID)
 
@@ -116,7 +110,7 @@ def stac_key(bucket_env):
 
 def test_geomad_run_and_skip(bucket_env, mock_s3, runner, stac_key):
     """Write with overwrite, then verify second run skips rewrite."""
-    bucket = bucket_env["BUCKET"]
+    bucket = bucket_env["bucket"]
     s3 = mock_s3
 
     result = runner.invoke(
@@ -131,6 +125,8 @@ def test_geomad_run_and_skip(bucket_env, mock_s3, runner, stac_key):
             "--region",
             "pacific",
             "--integration-test",
+            "--bucket",
+            bucket,
             "--overwrite",
         ],
     )
@@ -154,6 +150,8 @@ def test_geomad_run_and_skip(bucket_env, mock_s3, runner, stac_key):
             "--region",
             "pacific",
             "--integration-test",
+            "--bucket",
+            bucket,
         ],
     )
     assert result.exit_code == 0, result.output

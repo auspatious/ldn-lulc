@@ -6,11 +6,8 @@ from typing import Literal
 
 import rustac
 import typer
-from dotenv import load_dotenv
 from rustac import write_sync
 from typing_extensions import Annotated
-
-load_dotenv()  # Load AWS credentials from .env file (for local dev). Do this before aws import.
 
 from ldn import get_version
 from ldn.aws import get_credential_provider, s3_client
@@ -25,10 +22,10 @@ from ldn.utils import (
     GEOMAD_VERSION,
     LULC_VERSION,
     SENSOR,
+    SOURCE_COOP_BUCKET,
     LdnError,
     build_prefix,
     dataset_prefix,
-    get_env_var,
     get_public_url_base,
     get_stac_geoparquet_key,
     get_stac_geoparquet_url,
@@ -180,14 +177,13 @@ def print_tasks(
     dataset: Annotated[Literal["geomad", "lulc"], typer.Option(help="Dataset name.")] = "geomad",
     geomad_version: Annotated[str, typer.Option(help="Version string for GeoMAD dataset.")] = GEOMAD_VERSION,
     lulc_version: Annotated[str, typer.Option(help="Version string for LULC dataset.")] = LULC_VERSION,
-    bucket: Annotated[str | None, typer.Option(help="S3 bucket for data.")] = None,
+    bucket: Annotated[str, typer.Option(help="S3 bucket for data.")] = SOURCE_COOP_BUCKET,
     product_owner: Annotated[str | None, typer.Option(help="Override the region-derived owner prefix.")] = None,
     overwrite: Annotated[bool, typer.Option(help="If true, skip filtering existing outputs.")] = False,
     sensor: Annotated[str, typer.Option(help="Sensor name, e.g. 'ls' for Landsat.")] = SENSOR,
 ) -> None:
     """Print tasks for given years, optionally filtering out those with existing outputs."""
     logger.info(f"Generating tasks for years: {years} and region: {region}")
-    bucket = bucket or get_env_var("BUCKET")  # Default
     years_list = parse_years(years)
     tiles = get_grid_tiles(format="list", grids=region, overwrite=False)
     logger.info(f"Number of tasks: {len(years_list) * len(tiles)} (years: {len(years_list)}, tiles: {len(tiles)})")
@@ -251,7 +247,7 @@ def index_to_stac_geoparquet(
     dataset: Literal["geomad", "lulc"] = typer.Option(..., help="Dataset type to index: 'geomad', or 'lulc'."),
     geomad_version: str = typer.Option(GEOMAD_VERSION, help="Version string for GeoMAD dataset."),
     lulc_version: str = typer.Option(LULC_VERSION, help="Version string for LULC dataset."),
-    bucket: Annotated[str | None, typer.Option(help="S3 bucket for data.")] = None,
+    bucket: Annotated[str, typer.Option(help="S3 bucket for data.")] = SOURCE_COOP_BUCKET,
     product_owner: str | None = typer.Option(None, help="Required if single_region is True."),
     single_region: bool = typer.Option(
         ...,
@@ -270,7 +266,7 @@ def index_to_stac_geoparquet(
         region: Which region to index, e.g. 'pacific', 'non-pacific', or 'all'.
         geomad_version: Version string for GeoMAD dataset (used in S3 key paths).
         lulc_version: Version string for LULC dataset (used in S3 key paths).
-        bucket: S3 bucket to read from and write to. If not provided, uses BUCKET env var.
+        bucket: S3 bucket to read from and write to. Defaults to Source.Coop.
         product_owner: Optional override for the product owner prefix (derived from region if not set).
         single_region: Whether to use the single region prefix (e.g. 'dep_ls_geomad') or the generic many-region
           prefix (e.g. 'ls_geomad').
@@ -278,7 +274,6 @@ def index_to_stac_geoparquet(
         Returns:
             The URL to the generated STAC-Geoparquet file.
     """
-    bucket = bucket or get_env_var("BUCKET")  # Default
     version = version_for_dataset(dataset, geomad_version, lulc_version)
 
     prefixes_to_index: list[str] = []

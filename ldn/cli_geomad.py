@@ -25,8 +25,8 @@ from ldn.utils import (
     GEOMAD_VERSION,
     LS7_YEAR_THRESHOLD,
     SENSOR,
+    SOURCE_COOP_BUCKET,
     SOURCE_COOP_PREFIX_GEOMAD,
-    get_env_var,
     get_public_url_base,
     is_bucket_source_coop,
     owner_for_region,
@@ -80,7 +80,7 @@ def run(
     year: Annotated[str, typer.Option()],
     version: Annotated[str, typer.Option()],
     region: Annotated[Literal["pacific", "non-pacific"], typer.Option()],
-    bucket: Annotated[str | None, typer.Option(help="S3 bucket for data.")] = None,
+    bucket: Annotated[str, typer.Option(help="S3 bucket for data.")] = SOURCE_COOP_BUCKET,
     product_owner: Annotated[str | None, typer.Option(help="Override the region-derived owner prefix.")] = None,
     overwrite: Annotated[bool, typer.Option()] = False,
     decimated: Annotated[bool, typer.Option()] = False,
@@ -117,7 +117,6 @@ def run(
     controlled by --ls7-buffer-years is used to gather enough clear
     observations. Pacific tiles may additionally include Tier 2 data.
     """
-    bucket = bucket or get_env_var("BUCKET")  # Default
 
     logger.info(
         f"tile={tile_id} year={year} version={version} region={region} bucket={bucket} overwrite={overwrite} "
