@@ -67,7 +67,7 @@ dev = [
     "pre-commit>=4.7.0,<5.0.0",
     "pyproj>=3.7.2,<4.0.0",
     "pytest>=9.2.0,<10.0.0",
-    "ruff>=0.17.6,<0.18.0",
+    "ruff==0.17.6", # Exact: versions change rules. Keep in sync with .pre-commit-config.yaml.
 ]
 
 [tool.ruff]
