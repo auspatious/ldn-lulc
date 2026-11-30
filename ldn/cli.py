@@ -2,12 +2,11 @@ import json
 import logging
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from typing import Literal
+from typing import Annotated, Literal
 
 import rustac
 import typer
 from rustac import write_sync
-from typing_extensions import Annotated
 
 from ldn import get_version
 from ldn.aws import get_credential_provider, s3_client

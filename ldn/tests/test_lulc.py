@@ -70,9 +70,11 @@ class TestGeomadSearcher:
 
     def test_missing_tile_item_raises(self):
         searcher = GeomadSearcher("dep-public-staging", "pacific", "dep", True, "ls", "0-2-1", "2020", (58, 43), 0)
-        with patch("ldn.lulc.search_sync", return_value=[self._doc("dep_ls_geomad_057_043_2020")]):
-            with pytest.raises(LdnError, match="dep_ls_geomad_058_043_2020 not found"):
-                searcher.search()
+        with (
+            patch("ldn.lulc.search_sync", return_value=[self._doc("dep_ls_geomad_057_043_2020")]),
+            pytest.raises(LdnError, match="dep_ls_geomad_058_043_2020 not found"),
+        ):
+            searcher.search()
 
 
 # TODO: Add tests for further prediction functions.

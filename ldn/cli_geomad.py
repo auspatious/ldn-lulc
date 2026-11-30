@@ -1,6 +1,6 @@
 import logging
 import sys
-from typing import Literal
+from typing import Annotated, Literal
 
 import typer
 from dask.distributed import Client as DaskClient
@@ -8,7 +8,6 @@ from dask.distributed import KilledWorker
 from dep_tools.exceptions import EmptyCollectionError
 from dep_tools.loaders import OdcLoader
 from dep_tools.searchers import PystacSearcher
-from typing_extensions import Annotated
 
 from ldn.aws import configure_s3_access_profile, s3_client
 from ldn.geomad import (
@@ -238,14 +237,14 @@ def run(
 
     processor = GeoMADProcessor(
         year=year,
-        geomad_options=dict(
-            work_chunks=(100, 100),
-            num_threads=geomad_threads,
-            maxiters=100,
-            scale=LANDSAT_SCALE,
-            offset=LANDSAT_OFFSET,
-            is_float=False,
-        ),
+        geomad_options={
+            "work_chunks": (100, 100),
+            "num_threads": geomad_threads,
+            "maxiters": 100,
+            "scale": LANDSAT_SCALE,
+            "offset": LANDSAT_OFFSET,
+            "is_float": False,
+        },
         min_timesteps=3,
         drop_vars=["qa_pixel", "qa_radsat"],
         mask_clouds_kwargs={

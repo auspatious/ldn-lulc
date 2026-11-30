@@ -7,6 +7,6 @@ tiles["tile_id"] = tiles["x_index"].map("{:03d}".format) + "_" + tiles["y_index"
 
 for name, wanted in (("training", TRAINING_TILES), ("test", TEST_TILES)):
     keys = {(t, r) for t, r, _ in wanted}
-    gdf = tiles[[k in keys for k in zip(tiles["tile_id"], tiles["region"])]]
+    gdf = tiles[[k in keys for k in zip(tiles["tile_id"], tiles["region"], strict=True)]]
     print(name, len(gdf), "of", len(keys))
     gdf.to_file(f"{name}_tiles.geojson", driver="GeoJSON")

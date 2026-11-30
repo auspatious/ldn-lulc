@@ -152,7 +152,7 @@ def get_grid_tiles(
                 polygon = Geometry(selection.geometry.union_all(), crs=gadm.crs)
                 tiles = list(grid_obj.tiles_from_geopolygon(polygon))
                 geoboxes = [tile[1] for tile in tiles]
-                geobox_labels = [list(tile[0]) + [f"{tile[0][0]}_{tile[0][1]}"] for tile in tiles]
+                geobox_labels = [[*tile[0], f"{tile[0][0]}_{tile[0][1]}"] for tile in tiles]
                 geobox_extents = [
                     fix_polygon(gb.extent.to_crs(WGS84)) for gb in geoboxes
                 ]  # Fix antimeridian crossing geoms.

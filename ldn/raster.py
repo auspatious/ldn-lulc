@@ -278,7 +278,7 @@ def _load_halves(items: ItemCollection, geobox: GeoBox, resampling: str) -> tupl
             resampling=resampling,
             patch_url=sign_url,
         ).squeeze(drop=True)  # Remove time (length 1).
-        for side_items, side in zip([east_items, west_items], sides)
+        for side_items, side in zip([east_items, west_items], sides, strict=True)
     )
     return east, west
 

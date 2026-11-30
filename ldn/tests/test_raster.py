@@ -127,12 +127,12 @@ class TestScaleOffsetLandsat:
             _scale_offset_landsat(ds)
 
     def test_low_raw_value_clips_to_zero(self):
-        # 1 * 0.0000275 − 0.2 = −0.19997…  → clipped to 0
+        # 1 * 0.0000275 - 0.2 = -0.19997..., so clipped to 0
         ds = _band_dataset(red=np.array([[1]]))
         assert _scale_offset_landsat(ds)["red"].item() == pytest.approx(0.0)
 
     def test_high_raw_value_clips_to_one(self):
-        # 50 000 * 0.0000275 − 0.2 = 1.175  → clipped to 1
+        # 50 000 * 0.0000275 - 0.2 = 1.175, so clipped to 1
         ds = _band_dataset(red=np.array([[50_000]]))
         assert _scale_offset_landsat(ds)["red"].item() == pytest.approx(1.0)
 
@@ -348,9 +348,8 @@ def _item(west: float, east: float, crs: str) -> Item:
     ids=["no items", "east only", "west only"],
 )
 def test_load_across_antimeridian_raises_without_items_on_both_sides(items):
-    with patch("ldn.raster.stac_load") as mock_load:
-        with pytest.raises(LdnError, match="Expected to load 2 halves"):
-            load_across_antimeridian(items, _am_geobox(), "bilinear")
+    with patch("ldn.raster.stac_load") as mock_load, pytest.raises(LdnError, match="Expected to load 2 halves"):
+        load_across_antimeridian(items, _am_geobox(), "bilinear")
     mock_load.assert_not_called()
 
 
@@ -433,15 +432,19 @@ class TestLoadDemTerrainGuards:
     """Guard clauses only - no assertions about stac_load internals."""
 
     def test_raises_when_zero_items_found(self, mock_stac_client):
-        with patch(f"{_MOD}.search_across_180", return_value=[]):
-            with pytest.raises(LdnError, match="No DEM items found"):
-                _load_dem_terrain(MagicMock())
+        with (
+            patch(f"{_MOD}.search_across_180", return_value=[]),
+            pytest.raises(LdnError, match="No DEM items found"),
+        ):
+            _load_dem_terrain(MagicMock())
 
     @pytest.mark.parametrize("n", [10, 11, 100])
     def test_raises_when_ten_or_more_items_found(self, mock_stac_client, n):
-        with patch(f"{_MOD}.search_across_180", return_value=_stac_items(n)):
-            with pytest.raises(LdnError, match="Too many DEM items"):
-                _load_dem_terrain(MagicMock())
+        with (
+            patch(f"{_MOD}.search_across_180", return_value=_stac_items(n)),
+            pytest.raises(LdnError, match="Too many DEM items"),
+        ):
+            _load_dem_terrain(MagicMock())
 
 
 def _non_am_geobox() -> GeoBox:

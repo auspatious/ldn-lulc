@@ -35,7 +35,7 @@ def test_credential_provider_raises_when_used_without_aws_credentials(monkeypatc
     monkeypatch.setattr(aws_module.aws_session, "get_credentials", lambda: None)
     aws_module.get_credential_provider.cache_clear()
 
-    with pytest.raises(ValueError, match="Received None from session.get_credentials"):
+    with pytest.raises(ValueError, match=r"Received None from session\.get_credentials"):
         aws_module.get_credential_provider()
 
 
