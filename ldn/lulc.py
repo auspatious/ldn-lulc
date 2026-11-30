@@ -1,9 +1,7 @@
 import io
 import logging
-import re
 from datetime import UTC
 from datetime import datetime as dt
-from functools import partial
 from typing import Literal
 from urllib.request import urlopen
 
@@ -18,8 +16,7 @@ from dep_tools.processors import Processor
 from dep_tools.searchers import Searcher
 from joblib import load as joblib_load
 from odc.geo.geobox import GeoBox
-from pystac import Item, ItemCollection, Link
-from pystac.extensions.classification import ClassificationExtension
+from pystac import Item, ItemCollection
 from rustac import search_sync
 from sklearn.ensemble import RandomForestClassifier
 from typing_extensions import Annotated
@@ -33,9 +30,7 @@ from ldn.raster import (
     build_pipeline_components,
     crop_to_geobox,
     make_features,
-    stac_providers,
 )
-from ldn.typology import classes_flipped, stac_classes
 from ldn.utils import (
     GEOMAD_DATASET_ID,
     GEOMAD_VERSION,
@@ -407,32 +402,6 @@ def _set_stac_properties(ds: xr.Dataset, year: str) -> xr.Dataset:
     return ds
 
 
-def _add_lulc_stac_metadata(item: Item, model_path: str, nodata_value: int) -> None:
-    """Link the model used, describe the classification classes and title the assets of a LULC STAC item, in place.
-
-    Args:
-        item: LULC STAC item.
-        model_path: Path or URL to the model used for classification, e.g.
-            ".../models/0-2-0/lulc_random_forest_model.joblib".
-        nodata_value: Integer nodata value of the classification band.
-    """
-    # Models are stored under models/{MODEL_VERSION}/, so the version is in the path.
-    version = re.search(r"/models/([^/]+)/", model_path)
-    # TODO: Publish a STAC item for the model (e.g. with the MLM extension) and link to it with derived_from instead.
-    item.add_link(
-        Link(
-            rel="related",
-            target=model_path,
-            title=f"LULC classification model {version.group(1)}" if version else "LULC classification model",
-        )
-    )
-    item.assets["classification"].title = "Land use/land cover class"
-    ClassificationExtension.ext(item.assets["classification"], add_if_missing=True).classes = stac_classes(nodata_value)
-    for name, asset in item.assets.items():
-        if name.startswith("probability_"):
-            asset.title = f"Probability of {classes_flipped[int(name.removeprefix('probability_'))]} (%)"
-
-
 DEFAULT_MODEL_PATH = (
     "https://dep-public-staging.s3.us-west-2.amazonaws.com/"
     "dep_ls_lulc/models/0-1-1/2020/lulc_random_forest_model_2020.joblib"
@@ -552,7 +521,6 @@ def run_classify_task(
 
     configure_s3_access_profile()  # Access must be configured here for Dask.
 
-    # TODO: Could this block be a function because it will be done in cli_collection.py?
     _is_source_coop = is_bucket_source_coop(output_bucket)
     public_url = get_public_url_base(output_bucket)
     if _is_source_coop:
@@ -623,20 +591,6 @@ def run_classify_task(
                 searcher=searcher,
                 loader=loader,
                 processor=processor,
-                providers=stac_providers(LULC_DATASET_ID, _is_source_coop),
-                processing_software=[
-                    "ldn",
-                    "dep-tools",
-                    "odc-stac",
-                    "odc-geo",
-                    "rasterio",  # TODO: Remove this now?
-                    "gdal",
-                    "numpy",
-                    "scipy",
-                    "xarray",
-                    "scikit-learn",
-                ],
-                update_item=partial(_add_lulc_stac_metadata, model_path=model_path, nodata_value=nodata_value),
                 used_items=processor.used_items,
                 logger=logger,
                 writer=writer,
