@@ -1,9 +1,9 @@
-from datetime import UTC, datetime
 from typing import Iterable, Tuple
 
 import numpy as np
 from datacube_compute import geomedian_with_mads
 from dep_tools.processors import Processor
+from dep_tools.stac_utils import set_stac_properties
 from odc.algo import mask_cleanup
 from xarray import DataArray, Dataset
 
@@ -22,29 +22,6 @@ def http_to_s3_url(http_url):
     """Convert a USGS HTTP URL to an S3 URL"""
     s3_url = http_url.replace("https://landsatlook.usgs.gov/data", "s3://usgs-landsat").rstrip(":1")
     return s3_url
-
-
-def _set_stac_properties(input_xr: Dataset, output_xr: Dataset, year: str) -> Dataset:
-    """Set STAC temporal properties on the output Geomad dataset.
-
-    For years >2012 (where only 1 year of data is used), the start_datetime, datetime, and end_datetime are all that
-    year
-    For years <=2012 (where a 1-year buffer is used), the start_datetime and end_datetime represent the full observation
-    window
-    The datetime year is the requested year, passed in rather than inferred from the data
-    """
-    years = input_xr.time.dt.year
-    start_year = int(years.min())
-    end_year = int(years.max())
-
-    output_xr.attrs["stac_properties"] = {
-        "start_datetime": f"{start_year}-01-01T00:00:00Z",
-        "datetime": f"{year}-06-30T00:00:00Z",
-        "end_datetime": f"{end_year}-12-31T23:59:59Z",
-        "created": datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-    }
-
-    return output_xr
 
 
 def fuse_qa_pixel(dst, src):
@@ -314,4 +291,12 @@ class GeoMADProcessor(Processor):
         data = ds.drop_vars(self.drop_vars)
         geomad = geomedian_with_mads(data, **self.geomad_options).compute()
 
-        return _set_stac_properties(data, geomad, self.year)
+        # Before 2013 the inputs include a buffer year either side, so start and end cover all the years loaded.
+        years = data.time.dt.year
+        return set_stac_properties(
+            data,
+            geomad,
+            period=self.year,
+            window=f"{int(years.min())}/{int(years.max())}",
+            nominal_datetime=f"{self.year}-06-30T00:00:00Z",
+        )
