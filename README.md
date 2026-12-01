@@ -549,13 +549,13 @@ Where each run writes:
 
 | Where | GeoMAD | LULC |
 |---|---|---|
-| Local (manual end-to-end tests) | DEP staging | DEP staging |
+| Local (manual end-to-end tests) | DEP staging, Source.Coop | DEP staging, Source.Coop |
 | Argo | DEP staging, DEP production, Source.Coop | DEP staging, DEP production, Source.Coop |
 
 Each run uses one AWS identity, from the standard AWS credentials chain: an SSO profile locally (`AWS_PROFILE`), and the
 workflow's service account in Argo. No other credentials or endpoints are set.
 
-Locally, use an SSO profile for the DEP staging account (see
+Locally, for DEP staging, use an SSO profile for the DEP staging account (see
 [DEP's AWS SSO docs](https://github.com/digitalearthpacific/internal-documentation/blob/main/technical/1-systems-access.md)):
 
 ```bash
@@ -569,10 +569,27 @@ In Argo, each workflow template sets its service account (`serviceAccountName`),
 `public-bucket-writer` for DEP staging (`dep-public-staging`), and `open-data-bucket-writer` for DEP production
 (`dep-public-data`) and Source.Coop (`us-west-2.opendata.source.coop`).
 
-Source.Coop is only written from Argo. Its bucket policy trusts one role
-(`svc-data-writer-auspatious-source-coop`), a production credential that isn't assumed from local machines. Source.Coop's
-S3 proxy and its temporary credentials aren't supported: they need a different bucket name, key prefix and region, and
-the proxy doesn't support all the S3 requests ldn makes.
+Source.Coop's bucket policy trusts one role, `svc-data-writer-auspatious-source-coop` in the DEP staging account, which
+Argo uses. Locally, assume the same role, so local runs use the same identity and write path as Argo. Its trust policy
+allows the SSO roles of the people who run end-to-end tests. Add a profile to `~/.aws/config`:
+
+```ini
+[profile sc-writer]
+source_profile = <DEP staging SSO profile>
+role_arn = arn:aws:iam::381491873269:role/svc-data-writer-auspatious-source-coop
+region = us-west-2
+```
+
+```bash
+aws sso login --profile <DEP staging SSO profile>
+export AWS_PROFILE=sc-writer
+aws sts get-caller-identity  # Should show the assumed svc-data-writer-auspatious-source-coop role.
+```
+
+This is a production write credential: only use it with a throwaway version, and unset `AWS_PROFILE` afterwards.
+
+Source.Coop's S3 proxy and its temporary credentials aren't supported: they need a different bucket name, key prefix
+and region, the proxy doesn't support all the S3 requests ldn makes, and they can't read Landsat.
 
 What each run reads:
 
@@ -592,30 +609,31 @@ Writing to Source.Coop differs from DEP staging in:
 4. A HeadBucket request, made by dep-tools before writing each tile's `source-items` file, which needs
    `s3:ListBucket` on the bucket.
 
-Everything else is the same code, so test it locally against DEP staging. 1, 3 and 4 can only be tested in Argo.
+Everything else is the same code, so test it against DEP staging first. A local run to Source.Coop with the
+`sc-writer` profile also tests 1, 3 and 4.
 
-Local end-to-end test, on one decimated Pacific tile with a throwaway version (e.g. `e2e-<your name>`), against DEP
-staging:
+Local end-to-end tests run one decimated Pacific tile (`066_021`, 2020) with a throwaway version (`e2e-$USER`) through
+GeoMAD, its index, LULC and its index. Against DEP staging, with `AWS_PROFILE` set to your DEP staging SSO profile:
 
 ```bash
-VERSION=e2e-<your name>
-ldn geomad run --tile-id 066_021 --region pacific --year 2020 --version $VERSION --decimated \
-  --bucket dep-public-staging
-ldn index-to-stac-geoparquet --dataset geomad --geomad-version $VERSION --single-region --product-owner dep \
-  --bucket dep-public-staging
-ldn lulc run --tile-id 066_021 --region pacific --year 2020 --version $VERSION --decimated \
-  --geomad-version $VERSION --geomad-bucket dep-public-staging --single-region-geomad --product-owner dep \
-  --output-bucket dep-public-staging \
-  --model-path https://dep-public-staging.s3.us-west-2.amazonaws.com/dep_ls_lulc/models/0-2-2/lulc_random_forest_model.joblib
-ldn index-to-stac-geoparquet --dataset lulc --lulc-version $VERSION --single-region --product-owner dep \
-  --bucket dep-public-staging
+make e2e-dep-staging
+make e2e-dep-staging-clean  # Delete the throwaway version.
 ```
 
-Check that the STAC items, COGs, `source-items` files and indexes open from their public URLs, then delete the
-throwaway version: `aws s3 rm --recursive s3://dep-public-staging/dep_ls_geomad/$VERSION/` (and `dep_ls_lulc`).
+Check that the STAC items, COGs, `source-items` files and indexes open from their public URLs before cleaning up.
+Override `E2E_VERSION`, `E2E_TILE` or `E2E_MODEL` as needed, e.g. `make e2e-dep-staging E2E_VERSION=e2e-test-2`.
 
-Before a release, run one Source.Coop tile in Argo with a throwaway version, then again with `--overwrite`, and check
-the STAC items' hrefs and raster info. This tests 1, 3 and 4 above.
+The same test against Source.Coop, with `AWS_PROFILE=sc-writer`. Source.Coop has one index for both regions, so the
+indexes are built with `--no-single-region` and LULC reads GeoMAD with `--no-single-region-geomad`:
+
+```bash
+make e2e-source-coop
+make e2e-source-coop E2E_OVERWRITE=--overwrite  # Run again over the outputs.
+make e2e-source-coop-clean  # Delete the throwaway version.
+```
+
+After the `--overwrite` run, check that the STAC items' raster info matches the new COGs (3 above). Don't run
+`collection create` with a throwaway version: its key has no version, so it would overwrite the live collection.
 
 **5. Run the CLI tool**
 
