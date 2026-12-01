@@ -49,8 +49,8 @@ ldn = "ldn.cli:app"
 [tool.uv.sources]
 # Pinned by tag, or by commit where there's no tag.
 datacube-compute = { git = "https://github.com/auspatious/datacube-compute.git", rev = "76e683cb958978cdc056aedf94df99162514b117" }
-# Unreleased: the merge of dep-tools #115. Switch to its release tag (e.g. v0.7.0) once it's published.
-dep-tools = { git = "https://github.com/digitalearthpacific/dep-tools.git", rev = "8ca805077bef935f5966bc687eafdc1282531ec3" }
+# Unreleased: the merge of dep-tools #116. Switch to its release tag (e.g. v0.7.0) once it's published.
+dep-tools = { git = "https://github.com/digitalearthpacific/dep-tools.git", rev = "bc64886dcc5ec487aed865e044017367f6d535fb" }
 
 [dependency-groups]
 dev = [

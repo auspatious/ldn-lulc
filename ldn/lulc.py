@@ -31,7 +31,6 @@ from ldn.raster import (
     build_pipeline_components,
     crop_to_geobox,
     make_features,
-    stac_providers,
 )
 from ldn.typology import classes_flipped, stac_classes
 from ldn.utils import (
@@ -594,7 +593,6 @@ def run_classify_task(
                 searcher=searcher,
                 loader=loader,
                 processor=processor,
-                providers=stac_providers(LULC_DATASET_ID, _is_source_coop),
                 collection_id=collection_id(output_bucket, sensor, LULC_DATASET_ID),
                 collection_url=collection_url(output_bucket, sensor, LULC_DATASET_ID, collection_url_root),
                 update_item=partial(_add_lulc_stac_metadata, model_path=model_path, nodata_value=nodata_value),

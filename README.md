@@ -61,6 +61,8 @@ Each item records its provenance, so it describes itself without a collection:
   (this repository at its commit, the Docker image and tag, and the dep-tools version), `processing:version` (the image
   tag), `processing:datetime` (UTC) and a `processing-software` link to the code. They come from the `IMAGE_TAG`,
   `COMMIT` and `IMAGE_REPO` environment variables set in the Docker image, so local runs only record dep-tools.
+- `dep:run_id`, added by dep-tools: the Argo workflow name, from the `ARGO_WORKFLOW_NAME` environment variable the
+  workflow templates set. Local runs don't have one.
 - Providers: Digital Earth Pacific (processor, and host when the data is not on Source Cooperative), Source Cooperative
   (host), Auspatious (processor, with `processing:facility`, level and lineage), USGS and NASA.
 - A `source-items` asset: a stac-geoparquet file next to the item, written by dep-tools, with every input item that

@@ -144,6 +144,10 @@ spec:
       container:
         image: "{{ workflow.parameters.image-name }}:{{ workflow.parameters.image-tag }}"
         imagePullPolicy: IfNotPresent
+        env:
+          # Written to STAC items as dep:run_id by dep-tools.
+          - name: ARGO_WORKFLOW_NAME
+            value: "{{ workflow.name }}"
         command: [ldn]
         args:
           - geomad
