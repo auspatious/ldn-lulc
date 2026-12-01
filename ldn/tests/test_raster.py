@@ -1,8 +1,5 @@
-import tomllib
 from collections.abc import Callable
-from datetime import datetime, timedelta
-from importlib.metadata import version
-from pathlib import Path
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -22,14 +19,11 @@ from ldn.aws import aws_session
 from ldn.raster import (
     FOCAL_FEATURES,
     FOCAL_PAD,
-    PROCESSING_EXTENSION,
     AwsStacTask,
     PrefixedS3ItemPath,
-    _add_processing_extension,
     _calculate_indices,
     _calculate_terrain_features,
     _focal_features,
-    _installed_version,
     _load_dem_terrain,
     _merge_geographic_halves,
     _safe_divide,
@@ -492,65 +486,58 @@ def test_build_pipeline_components_skips_existing_unless_overwrite(exists, overw
         object_exists.assert_called_once_with("dep-public-staging", STAC_KEY)
 
 
-def test_add_processing_extension():
-    item = Item(id="t", geometry=None, bbox=None, datetime=datetime(2020, 1, 1), properties={})
-    providers = stac_providers("lulc", source_coop=False)
-    _add_processing_extension(item, ["ldn", "pystac"], providers)
-    _add_processing_extension(item, ["ldn", "pystac"], providers)  # Idempotent extension list.
-    assert item.stac_extensions.count(PROCESSING_EXTENSION) == 1
-    assert set(item.properties["processing:software"]) == {"ldn", "pystac"}
-    assert item.properties["processing:version"] == _installed_version("ldn")
-    # RFC 3339 in UTC, as the extension requires.
-    processed = datetime.fromisoformat(item.properties["processing:datetime"])
-    assert item.properties["processing:datetime"].endswith("Z") and processed.utcoffset() == timedelta(0)
-    assert [p.name for p in item.common_metadata.providers] == ["Digital Earth Pacific", "Auspatious", "USGS", "NASA"]
-    auspatious = item.common_metadata.providers[1]
-    assert auspatious.extra_fields["processing:facility"] == "Digital Earth Pacific"
-    assert auspatious.extra_fields["processing:level"] == "L4"
-
-
-def test_installed_version_appends_pinned_git_commit():
-    """Git dependencies report the commit pinned in pyproject.toml, so STAC processing:software records it."""
-    assert _installed_version("numpy") == np.__version__
-    sources = tomllib.loads((Path(__file__).parents[2] / "pyproject.toml").read_text())["tool"]["uv"]["sources"]
-    for name in ["dep-tools", "datacube-compute"]:
-        assert _installed_version(name) == f"{version(name)}+{sources[name]['rev']}"
+def test_stac_providers():
+    """Source Cooperative hosts when the data is there, otherwise Digital Earth Pacific does."""
+    assert [p.name for p in stac_providers("lulc", source_coop=False)] == [
+        "Digital Earth Pacific",
+        "Auspatious",
+        "USGS",
+        "NASA",
+    ]
+    providers = stac_providers("lulc", source_coop=True)
+    assert providers[1].name == "Source Cooperative" and providers[0].roles == ["processor"]
+    assert providers[2].extra_fields["processing:level"] == "L4"
 
 
 def test_aws_stac_task_run():
-    """Outputs are written, then a STAC item derived from only the used items, with providers, links and dataset
-    metadata."""
+    """Outputs are written, then a STAC item from only the used items, with providers, links and dataset metadata."""
     items = ItemCollection([Item(f"item_{year}", None, None, datetime(year, 6, 30), {}) for year in (2019, 2020, 2021)])
-    for item in items:
-        item.set_self_href(f"https://example.com/{item.id}.json")
     output = xr.Dataset({"red": xr.DataArray([[1]])})
+    created: list[tuple] = []
     written: list[Item] = []
+
+    def create_item(data, item_id, source_items):
+        """Record what the STAC creator was given."""
+        created.append((data, item_id, [item.id for item in source_items]))
+        return Item("out", None, None, datetime(2020, 6, 30), {})
 
     stac_writer = SimpleNamespace(write=lambda item, item_id: written.append(item))
     with patch("ldn.raster.AwsStacWriter", return_value=stac_writer):
         task = AwsStacTask(
-            itempath=MagicMock(),
+            itempath=PrefixedS3ItemPath(
+                prefix="dep",
+                bucket="b",
+                sensor="ls",
+                dataset_id="lulc",
+                version="1",
+                time="2020",
+                full_path_prefix="https://example.com",
+            ),
             id=TILE,
             area=_non_am_geobox(),
             searcher=SimpleNamespace(search=lambda area: items),
             loader=SimpleNamespace(load=lambda items, area: xr.Dataset(coords={"time": [0]})),
             processor=SimpleNamespace(process=lambda data: output),
-            processing_software=["ldn"],
             providers=stac_providers("lulc", source_coop=False),
             writer=SimpleNamespace(write=lambda data, item_id: ["red.tif"]),
-            stac_creator=SimpleNamespace(
-                process=lambda data, item_id: Item("out", None, None, datetime(2020, 6, 30), {})
-            ),
+            stac_creator=SimpleNamespace(process=create_item),
             update_item=lambda item: item.properties.update(updated=True),
             used_items=lambda items: [item for item in items if item.datetime.year != 2021],
         )
 
     assert task.run() == ["red.tif"]
+    assert created == [(output, TILE, ["item_2019", "item_2020"])]
     [item] = written
-    assert [link.href for link in item.links if link.rel == "derived_from"] == [
-        "https://example.com/item_2019.json",
-        "https://example.com/item_2020.json",
-    ]
     assert [p.name for p in item.common_metadata.providers] == [p.name for p in stac_providers("lulc", False)]
     assert item.get_single_link("related").href == visualisation_link().href
     assert item.properties["updated"]
