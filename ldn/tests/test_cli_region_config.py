@@ -114,26 +114,12 @@ class TestPrintTasksRegionConfig:
 
 
 class TestIndexToStacGeoparquetRegionConfig:
-    """Verify index-to-stac-geoparquet wires bucket/owner params correctly."""
+    """Verify index-to-stac-geoparquet reads and writes under the owner's prefix."""
 
-    BUCKET = "idx-bucket"
-
-    @patch("ldn.cli.write_sync")
-    @patch("ldn.cli.get_credential_provider", return_value=None)
-    @patch("ldn.cli.rustac.store.S3Store")
-    @patch("ldn.cli._load_stac_docs")
-    @patch("ldn.cli._find_stac_items_s3")
-    def test_custom_bucket_and_owner(
-        self,
-        mock_find,
-        mock_load,
-        mock_store,
-        mock_get_cred,
-        mock_write,
-    ):
-        """Custom bucket/owner should be used in listing and write target."""
-        mock_find.return_value = ["a.stac-item.json"]
-        mock_load.return_value = [{"id": "item-1"}]
+    def test_custom_owner(self, local_bucket, put_stac_item, read_index_ids):
+        """--product-owner sets both the prefix that's indexed and the index's key."""
+        put_stac_item(f"custom_ls_geomad/{GEOMAD_VERSION}/066/020/2020/custom_ls_geomad_066_020_2020.stac-item.json")
+        put_stac_item(f"dep_ls_geomad/{GEOMAD_VERSION}/066/020/2020/dep_ls_geomad_066_020_2020.stac-item.json")
 
         result = runner.invoke(
             app,
@@ -145,14 +131,11 @@ class TestIndexToStacGeoparquetRegionConfig:
                 "--product-owner",
                 "custom",
                 "--bucket",
-                self.BUCKET,
+                "my-custom-bucket",
             ],
         )
 
         assert result.exit_code == 0, result.output
-        mock_find.assert_called_once()
-        find_bucket, find_prefix = mock_find.call_args.args
-        assert find_bucket == self.BUCKET
-        assert find_prefix == f"custom_ls_geomad/{GEOMAD_VERSION}"
-        mock_write.assert_called_once()
-        assert mock_write.call_args[0][0] == f"custom_ls_geomad/{GEOMAD_VERSION}/custom_ls_geomad.parquet"
+        assert read_index_ids(f"custom_ls_geomad/{GEOMAD_VERSION}/custom_ls_geomad.parquet") == [
+            "custom_ls_geomad_066_020_2020"
+        ]
