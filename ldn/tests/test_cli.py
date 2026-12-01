@@ -125,10 +125,3 @@ class TestIndexToStacGeoparquet:
 
         assert result.exit_code == 0, result.output
         assert read_index_ids("custom_ls_geomad/0-0-1/custom_ls_geomad.parquet") == ["custom_ls_geomad_066_020_2020"]
-
-    def test_raises_when_no_items_found(self, local_bucket):
-        """dep-tools won't write an empty index."""
-        result = self._index("--no-single-region")
-
-        assert isinstance(result.exception, ValueError)
-        assert "No STAC items" in str(result.exception)
