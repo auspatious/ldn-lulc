@@ -62,6 +62,7 @@ class TestGeomadSearcher:
         assert set(searcher._other_ids) == expected
 
     def test_gap_fill_years_add_the_same_tiles_for_each_year(self):
+        """Gap filling 2 years searches the 9 tiles for each of the 5 years."""
         searcher = GeomadSearcher("dep-public-staging", "pacific", "dep", True, "ls", "0-2-1", "2020", (58, 43), 2)
         assert searcher._item_id == "dep_ls_geomad_058_043_2020"
         assert len(searcher._other_ids) == 9 * 5 - 1
@@ -73,6 +74,7 @@ class TestGeomadSearcher:
         return Item(id=item_id, geometry=None, bbox=None, datetime=datetime(2020, 6, 30), properties={}).to_dict()
 
     def test_tile_item_first_and_missing_neighbours_skipped(self):
+        """The tile's own item comes first, and neighbours that weren't found are left out."""
         searcher = GeomadSearcher("dep-public-staging", "pacific", "dep", True, "ls", "0-2-1", "2020", (58, 43), 0)
         neighbour = "dep_ls_geomad_057_043_2020"
         with patch("ldn.lulc.search_sync", return_value=[self._doc(neighbour), self._doc(searcher._item_id)]):
@@ -80,6 +82,7 @@ class TestGeomadSearcher:
         assert [item.id for item in items] == [searcher._item_id, neighbour]
 
     def test_missing_tile_item_raises(self):
+        """The tile's own item is required."""
         searcher = GeomadSearcher("dep-public-staging", "pacific", "dep", True, "ls", "0-2-1", "2020", (58, 43), 0)
         with (
             patch("ldn.lulc.search_sync", return_value=[self._doc("dep_ls_geomad_057_043_2020")]),
@@ -217,8 +220,9 @@ def test_probability_bands_are_named_by_class_value():
     assert list(probabilities) == ["probability_1", "probability_3"]
 
 
-def test_lulc_processor_stac_dates():
-    """The classified year is the item's period: start and end are the whole year, with datetime at 06-30.
+def test_lulc_processor_stac_dates_and_used_items():
+    """The classified year is the item's period: start and end are the whole year, with datetime at 06-30. The used
+    items are from that year and the years gap filled from, not every year searched.
 
     The processor runs for real on a tiny GeoMAD tile with a small fitted model. Only the DEM download is stubbed.
     """
@@ -228,13 +232,17 @@ def test_lulc_processor_stac_dates():
     bands |= {band: xr_zeros(padded, dtype="float32") for band in [*MAD_BANDS, "count"]}
     for data in bands.values():
         data.odc.nodata = 0 if data.dtype == np.uint16 else float("nan")
-    geomad = xr.Dataset(bands).expand_dims(time=pd.to_datetime(["2020-06-30"]))
+    geomad = xr.concat(
+        [xr.Dataset(bands)] * 3, pd.Index(pd.to_datetime(["2019-06-30", "2020-06-30", "2021-06-30"]), name="time")
+    )
+    # A gap in 2020, filled from 2019 (earlier wins a tie), so 2021 isn't used.
+    geomad["red"][1, 0, 0] = 0
 
     # The base features, without focal statistics, which are only computed when the model uses them.
     names = [*REFLECTANCE_BANDS, *MAD_BANDS, "count", *INDEX_BANDS, "elevation", "slope"]
     features = pd.DataFrame([[0.0] * len(names)] * 2, columns=names)
     model = RandomForestClassifier(n_estimators=2, random_state=0).fit(features, [1, 3])
-    processor = LulcProcessor(model, logging.getLogger(__name__), 0, 255, "2020", tile, 0)
+    processor = LulcProcessor(model, logging.getLogger(__name__), 0, 255, "2020", tile, 1)
 
     def flat_dem(geobox):
         """A flat DEM on the GeoMAD grid."""
@@ -248,3 +256,5 @@ def test_lulc_processor_stac_dates():
         "2020-06-30T00:00:00Z",
         "2020-12-31T23:59:59Z",
     )
+    items = [Item(f"item_{year}", None, None, datetime(year, 6, 30), {}) for year in (2019, 2020, 2021)]
+    assert [item.id for item in processor.used_items(items)] == ["item_2019", "item_2020"]

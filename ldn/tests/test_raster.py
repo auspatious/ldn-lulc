@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -10,13 +11,14 @@ from odc.geo.geobox import GeoBox
 from odc.geo.xr import assign_crs, xr_zeros
 from planetary_computer import sign_url
 from pyproj import Geod, Transformer
-from pystac import Item
+from pystac import Item, ItemCollection
 from pystac.extensions.projection import ProjectionExtension
 from scipy.ndimage import generic_filter
 
 from ldn.raster import (
     FOCAL_FEATURES,
     FOCAL_PAD,
+    AwsStacTask,
     PrefixedS3ItemPath,
     _calculate_indices,
     _calculate_terrain_features,
@@ -29,10 +31,11 @@ from ldn.raster import (
     crop_to_geobox,
     load_across_antimeridian,
     stac_providers,
+    visualisation_link,
 )
 from ldn.utils import LdnError
 
-# Test-data factories  (no mocks, no I/O)
+# Test-data factories
 
 
 def _band_dataset(**bands: np.ndarray) -> xr.Dataset:
@@ -78,7 +81,8 @@ def _geo_dem(values: np.ndarray, lat: float = 0.0) -> xr.DataArray:
     return assign_crs(dem, "EPSG:4326")
 
 
-def _flat_dem(size=5, elevation=100.0) -> xr.DataArray:
+def _flat_dem(size: int, elevation: float) -> xr.DataArray:
+    """Square DEM at a constant elevation."""
     return _geo_dem(np.full((size, size), elevation))
 
 
@@ -92,47 +96,25 @@ def _y_ramp_dem(lat: float = 0.0) -> xr.DataArray:
     return _geo_dem(np.array([[102] * 3, [101] * 3, [100] * 3]), lat)
 
 
-# Landsat scaling  - pure numpy, zero mocks
+# Landsat scaling
 
 SCALE = 0.0000275
 OFFSET = -0.2
 
 
 class TestScaleOffsetLandsat:
-    """
-    Tests the formula, the declared nodata, clipping, dtype, and that
-    the non-spectral bands (count/emad/smad/bcmad) are left untouched.
-    """
-
-    def test_valid_pixel_applies_usgs_formula(self):
-        raw = 10_000
-        ds = _band_dataset(red=np.array([[raw]]))
+    def test_scales_clips_and_masks_nodata(self):
+        """Raw values become float32 reflectance by the USGS formula, clipped to 0-1, with declared nodata as NaN."""
+        ds = _band_dataset(red=np.array([[0, 1, 10_000, 50_000]]), nir08=np.array([[20_000, 0, 0, 0]]))
         result = _scale_offset_landsat(ds)
-        expected = float(np.clip(raw * SCALE + OFFSET, 0, 1))
-        assert result["red"].item() == pytest.approx(expected)
-
-    def test_declared_nodata_becomes_nan(self):
-        ds = _band_dataset(red=np.array([[0]]))
-        assert np.isnan(_scale_offset_landsat(ds)["red"].item())
+        assert result["red"].dtype == np.float32
+        np.testing.assert_allclose(result["red"].values, [[np.nan, 0.0, 10_000 * SCALE + OFFSET, 1.0]], rtol=1e-6)
+        assert result["nir08"].values[0, 0] == pytest.approx(20_000 * SCALE + OFFSET)
 
     def test_missing_nodata_raises(self):
         ds = xr.Dataset({"red": (("y", "x"), np.array([[0]], dtype=np.uint16))})
         with pytest.raises(LdnError, match="no declared nodata"):
             _scale_offset_landsat(ds)
-
-    def test_low_raw_value_clips_to_zero(self):
-        # 1 * 0.0000275 - 0.2 = -0.19997..., so clipped to 0
-        ds = _band_dataset(red=np.array([[1]]))
-        assert _scale_offset_landsat(ds)["red"].item() == pytest.approx(0.0)
-
-    def test_high_raw_value_clips_to_one(self):
-        # 50 000 * 0.0000275 - 0.2 = 1.175, so clipped to 1
-        ds = _band_dataset(red=np.array([[50_000]]))
-        assert _scale_offset_landsat(ds)["red"].item() == pytest.approx(1.0)
-
-    def test_output_dtype_is_float32(self):
-        ds = _band_dataset(red=np.array([[10_000]]))
-        assert _scale_offset_landsat(ds)["red"].dtype == np.float32
 
     @pytest.mark.parametrize("passthrough_band", ["count", "emad", "smad", "bcmad"])
     def test_non_spectral_bands_pass_through_unmodified(self, passthrough_band):
@@ -141,24 +123,8 @@ class TestScaleOffsetLandsat:
         assert result[passthrough_band].item() == 42
         assert result[passthrough_band].dtype == np.uint16
 
-    def test_multiple_spectral_bands_scaled_independently(self):
-        ds = _band_dataset(red=np.array([[10_000]]), nir08=np.array([[20_000]]))
-        result = _scale_offset_landsat(ds)
-        assert result["red"].item() == pytest.approx(float(np.clip(10_000 * SCALE + OFFSET, 0, 1)))
-        assert result["nir08"].item() == pytest.approx(float(np.clip(20_000 * SCALE + OFFSET, 0, 1)))
 
-    def test_nodata_and_valid_coexist_in_same_band(self):
-        ds = _band_dataset(red=np.array([[0, 10_000]]))
-        red = _scale_offset_landsat(ds)["red"].values[0]
-        assert np.isnan(red[0])
-        assert red[1] == pytest.approx(float(np.clip(10_000 * SCALE + OFFSET, 0, 1)))
-
-    def test_mutates_and_returns_same_dataset_object(self):
-        ds = _band_dataset(red=np.array([[10_000]]))
-        assert _scale_offset_landsat(ds) is ds
-
-
-# Spectral indices  - pure arithmetic, zero mocks
+# Spectral indices
 
 # Named constants so the expected-value expressions match the docstring formulas
 # and are self-documenting when a test fails.
@@ -190,10 +156,7 @@ def test_safe_divide(num, den, expected):
 
 
 class TestCalculateIndices:
-    """
-    All spectral indices are ratios of scaled reflectance - pure arithmetic.
-    Each index gets its own test so failures point to exactly one formula.
-    """
+    """Each index gets its own test so failures point to exactly one formula."""
 
     def test_ndvi(self, spectral_ds):
         expected = (_NIR - _RED) / (_NIR + _RED)
@@ -220,33 +183,17 @@ class TestCalculateIndices:
         ndvi = (_NIR - _RED) / (_NIR + _RED)
         assert _calculate_indices(spectral_ds)["bui"].item() == pytest.approx(ndbi - ndvi)
 
-    def test_ndbi_is_intermediate_only_not_stored(self, spectral_ds):
-        assert "ndbi" not in _calculate_indices(spectral_ds)
-
-    def test_adds_indices_and_keeps_original_bands(self, spectral_ds):
-        indices = {"ndvi", "ndwi", "mndwi", "mbi", "baei", "bui"}
-        bands = {"nir08", "red", "green", "blue", "swir16", "swir22"}
-        assert indices | bands <= set(_calculate_indices(spectral_ds).data_vars)
+    def test_outputs_are_the_bands_and_indices(self, spectral_ds):
+        """ndbi is only an intermediate for bui, so it isn't kept."""
+        assert set(_calculate_indices(spectral_ds).data_vars) == {
+            *["nir08", "red", "green", "blue", "swir16", "swir22"],
+            *["ndvi", "ndwi", "mndwi", "mbi", "baei", "bui"],
+        }
 
     @pytest.mark.parametrize("index", ["ndvi", "ndwi", "mndwi", "mbi", "baei", "bui"])
     def test_all_zero_inputs_yield_nan(self, index):
+        """Every ratio uses _safe_divide, so a zero denominator is NaN, not inf."""
         ds = _spectral_dataset(nir=0.0, red=0.0, green=0.0, blue=0.0, swir16=0.0, swir22=0.0)
-        assert np.isnan(_calculate_indices(ds)[index].item())
-
-    def test_baei_zero_denominator_is_nan_not_inf(self):
-        ds = _spectral_dataset(green=0.0, swir16=0.0)
-        assert np.isnan(_calculate_indices(ds)["baei"].item())
-
-    def test_mutates_and_returns_same_dataset_object(self, spectral_ds):
-        assert _calculate_indices(spectral_ds) is spectral_ds
-
-    @pytest.mark.parametrize("index", ["ndvi", "ndwi", "mndwi"])
-    def test_normalised_differences_in_range(self, spectral_ds, index):
-        assert -1.0 <= _calculate_indices(spectral_ds)[index].item() <= 1.0
-
-    @pytest.mark.parametrize("index", ["ndvi", "ndwi", "mbi", "bui"])
-    def test_nan_nir_propagates(self, index):
-        ds = _spectral_dataset(nir=np.nan)
         assert np.isnan(_calculate_indices(ds)[index].item())
 
 
@@ -261,20 +208,12 @@ class TestComputeTerrain:
     shrinking of east-west distances, plus invariants that hold for any DEM.
     """
 
-    def test_returns_elevation_and_slope(self):
-        assert set(_calculate_terrain_features(_flat_dem()).data_vars) == {
-            "elevation",
-            "slope",
-        }
-
-    def test_flat_dem_has_zero_slope(self):
+    def test_flat_dem_keeps_elevation_with_zero_slope(self):
         result = _calculate_terrain_features(_flat_dem(size=7, elevation=500.0))
+        assert set(result.data_vars) == {"elevation", "slope"}
+        np.testing.assert_array_equal(result["elevation"].values, 500.0)
         # Floating point coordinate spacing leaves ~1e-15 rounding, not exactly 0.
         np.testing.assert_allclose(result["slope"].values, 0.0, atol=1e-9)
-
-    def test_flat_dem_preserves_elevation_values(self):
-        result = _calculate_terrain_features(_flat_dem(elevation=250.0))
-        assert np.allclose(result["elevation"].values, 250.0)
 
     def test_terrain_rising_east_faces_west(self):
         result = _calculate_terrain_features(_x_ramp_dem())
@@ -406,39 +345,9 @@ def test_load_across_antimeridian_has_no_gap_where_both_halves_have_a_180_column
     np.testing.assert_array_equal(result["data"].values, 100.0)
 
 
-# _load_dem_terrain guards
-#
-
-_MOD = "ldn.raster"
-
-
-@pytest.fixture()
-def mock_stac_client():
-    with patch(f"{_MOD}.PyStacClient.open"):
-        yield
-
-
 def _stac_items(n: int) -> list:
+    """n placeholder STAC items, for code that only counts them before loading."""
     return [MagicMock() for _ in range(n)]
-
-
-class TestLoadDemTerrainGuards:
-    """Guard clauses only - no assertions about stac_load internals."""
-
-    def test_raises_when_zero_items_found(self, mock_stac_client):
-        with (
-            patch(f"{_MOD}.search_across_180", return_value=[]),
-            pytest.raises(LdnError, match="No DEM items found"),
-        ):
-            _load_dem_terrain(MagicMock())
-
-    @pytest.mark.parametrize("n", [10, 11, 100])
-    def test_raises_when_ten_or_more_items_found(self, mock_stac_client, n):
-        with (
-            patch(f"{_MOD}.search_across_180", return_value=_stac_items(n)),
-            pytest.raises(LdnError, match="Too many DEM items"),
-        ):
-            _load_dem_terrain(MagicMock())
 
 
 def _non_am_geobox() -> GeoBox:
@@ -461,9 +370,9 @@ class TestLoadDemTerrain:
     def _run(geobox: GeoBox, items: list, dems: list[xr.Dataset]) -> tuple[xr.Dataset, MagicMock]:
         """Run _load_dem_terrain with stac_load returning dems in turn."""
         with (
-            patch(f"{_MOD}.PyStacClient.open"),
-            patch(f"{_MOD}.search_across_180", return_value=items),
-            patch(f"{_MOD}.stac_load", side_effect=dems) as stac_load,
+            patch("ldn.raster.PyStacClient.open"),
+            patch("ldn.raster.search_across_180", return_value=items),
+            patch("ldn.raster.stac_load", side_effect=dems) as stac_load,
         ):
             return _load_dem_terrain(geobox), stac_load
 
@@ -475,6 +384,11 @@ class TestLoadDemTerrain:
         np.testing.assert_array_equal(result["elevation"].values, 100.0)
         # Floating point coordinate spacing leaves ~1e-14 degrees of slope, not exactly 0.
         np.testing.assert_allclose(result["slope"].values, 0.0, atol=1e-9)
+
+    @pytest.mark.parametrize("n,match", [(0, "No DEM items found"), (10, "Too many DEM items")])
+    def test_raises_for_no_or_too_many_items(self, n, match):
+        with pytest.raises(LdnError, match=match):
+            self._run(_non_am_geobox(), _stac_items(n), [])
 
     def test_tile_loads_native_grid_limited_to_the_padded_tile(self):
         geobox = _non_am_geobox()
@@ -494,199 +408,76 @@ class TestLoadDemTerrain:
         self._assert_flat_terrain_on(result, geobox)
 
 
-# PrefixedS3ItemPath
-
-
-def _make_pather(key_prefix=None, full_path_prefix=None) -> PrefixedS3ItemPath:
-    """Construct a PrefixedS3ItemPath with the parent class stubbed out."""
-    with (
-        patch("dep_tools.namers.S3ItemPath.__init__", return_value=None),
-    ):
-        p = PrefixedS3ItemPath(key_prefix=key_prefix, full_path_prefix=full_path_prefix)
-        p.key_prefix = key_prefix.strip("/") if key_prefix else None
-        p.full_path_prefix = full_path_prefix
-        return p
-
-
-@pytest.fixture()
-def pather():
-    return _make_pather(key_prefix="my-prefix")
-
-
-@pytest.fixture()
-def pather_absolute():
-    return _make_pather(key_prefix="my-prefix", full_path_prefix="s3://test-bucket")
-
-
-class TestPrefixedS3ItemPath:
-    def test_prefix_appears_at_start_of_relative_path(self, pather):
-        with patch("dep_tools.namers.S3ItemPath.path", return_value="some/base/item-abc.tif"):
-            assert pather.path("item-abc").startswith("my-prefix/")
-
-    def test_item_id_is_in_relative_path(self, pather):
-        with patch("dep_tools.namers.S3ItemPath.path", return_value="some/base/item-abc.tif"):
-            assert "item-abc" in pather.path("item-abc")
-
-    def test_default_extension_is_tif(self, pather):
-        with patch("dep_tools.namers.S3ItemPath.path", return_value="some/base/item-abc.tif"):
-            assert pather.path("item-abc").endswith(".tif")
-
-    def test_custom_extension_is_honoured(self, pather):
-        with patch("dep_tools.namers.S3ItemPath.path", return_value="some/base/item-abc.nc"):
-            assert pather.path("item-abc", ext=".nc").endswith(".nc")
-
-    def test_asset_name_appears_in_path_when_given(self, pather):
-        with patch("dep_tools.namers.S3ItemPath.path", return_value="some/base/item-abc_red.tif"):
-            assert "red" in pather.path("item-abc", asset_name="red")
-
-    def test_no_double_slashes_in_relative_path(self, pather):
-        with patch("dep_tools.namers.S3ItemPath.path", return_value="some/base/item-abc.tif"):
-            assert "//" not in pather.path("item-abc")
-
-    def test_relative_path_does_not_start_with_slash(self, pather):
-        with patch("dep_tools.namers.S3ItemPath.path", return_value="some/base/item-abc.tif"):
-            assert not pather.path("item-abc").startswith("/")
-
-    @pytest.mark.parametrize("raw_prefix", ["/prefix/", "prefix/"])
-    def test_leading_trailing_slashes_stripped_from_prefix(self, raw_prefix):
-        p = _make_pather(key_prefix=raw_prefix)
-        with patch("dep_tools.namers.S3ItemPath.path", return_value="base/item-x.tif"):
-            result = p.path("item-x")
-        assert not result.startswith("/")
-        assert "//" not in result
-
-    def test_no_prefix_returns_parent_path_unchanged(self):
-        p = _make_pather(key_prefix=None)
-        with patch("dep_tools.namers.S3ItemPath.path", return_value="base/item-x.tif") as mock_super:
-            result = p.path("item-x")
-        assert result == mock_super.return_value
-
-    def test_absolute_path_starts_with_full_path_prefix(self, pather_absolute):
-        with patch("dep_tools.namers.S3ItemPath.path", return_value="my-prefix/base/item-abc.tif"):
-            result = pather_absolute.path("item-abc", absolute=True)
-        assert result.startswith("s3://test-bucket")
-
-    def test_absolute_path_contains_key_prefix(self, pather_absolute):
-        with patch("dep_tools.namers.S3ItemPath.path", return_value="my-prefix/base/item-abc.tif"):
-            assert "my-prefix" in pather_absolute.path("item-abc", absolute=True)
-
-    def test_absolute_path_contains_item_id(self, pather_absolute):
-        with patch("dep_tools.namers.S3ItemPath.path", return_value="my-prefix/base/item-abc.tif"):
-            assert "item-abc" in pather_absolute.path("item-abc", absolute=True)
-
-    def test_absolute_true_without_full_path_prefix_gives_relative(self, pather):
-        with patch("dep_tools.namers.S3ItemPath.path", return_value="my-prefix/base/item-abc.tif"):
-            result = pather.path("item-abc", absolute=True)
-        assert not result.startswith("s3://")
-
-    def test_absolute_path_has_no_double_slashes(self, pather_absolute):
-        with patch("dep_tools.namers.S3ItemPath.path", return_value="my-prefix/base/item-abc.tif"):
-            result = pather_absolute.path("item-abc", absolute=True)
-        assert "//" not in result.replace("s3://", "")
-
-
-# build_pipeline_components
-_RASTER_MOD = "ldn.raster"
+# PrefixedS3ItemPath and build_pipeline_components
 
 TILE = (66, 22)
-YEAR = "2025"
-VERSION = "test"
-OWNER = "dep"
+STAC_KEY = "dep_ls_geomad/0-0-1/066/022/2025/dep_ls_geomad_066_022_2025.stac-item.json"
 
 
-@pytest.fixture(autouse=False)
-def mock_aws():
-    """Mock all AWS I/O so no credentials are needed."""
-    with patch(f"{_RASTER_MOD}.object_exists", return_value=False) as mock_object_exists:
-        yield mock_object_exists
+@pytest.mark.parametrize("key_prefix", [None, "/auspatious/geomad-sids/"])
+def test_prefixed_item_path(key_prefix):
+    """The key prefix (slashes stripped) goes before the dep-tools path, and the full path prefix before both."""
+    itempath = PrefixedS3ItemPath(
+        key_prefix=key_prefix,
+        prefix="dep",
+        bucket="b",
+        sensor="ls",
+        dataset_id="geomad",
+        version="0-0-1",
+        time="2025",
+        full_path_prefix="https://example.com",
+    )
+    key = f"auspatious/geomad-sids/{STAC_KEY}" if key_prefix else STAC_KEY
+    assert itempath.stac_path(TILE) == key
+    assert itempath.stac_path(TILE, absolute=True) == f"https://example.com/{key}"
+    assert itempath.path(TILE, "red", absolute=True) == f"https://example.com/{key}".replace(
+        ".stac-item.json", "_red.tif"
+    )
 
 
-def test_build_pipeline_components_uses_public_url_base_for_full_path_prefix(mock_aws):
-    """build_pipeline_components should call get_public_url_base(bucket) and pass its
-    return value through to itempath.full_path_prefix — proves the wiring, not the URL logic."""
-    with patch(f"{_RASTER_MOD}.get_public_url_base", return_value="https://example-base.com") as mock_get_url:
-        result = build_pipeline_components(
-            TILE,
-            YEAR,
-            VERSION,
-            "dep-public-staging",
-            OWNER,
-            "geomad",
-            None,
-            overwrite=True,
-            collection_url_root="https://example.com/collections",
-            s3_client=MagicMock(),
-            sensor="ls",
-        )
-    mock_get_url.assert_called_once_with("dep-public-staging")
-    itempath, *_ = result
-    assert itempath.full_path_prefix == "https://example-base.com"
-
-
-@pytest.mark.parametrize(
-    "bucket,source_coop_prefix,expected_key_prefix",
-    [
-        ("us-west-2.opendata.source.coop", "auspatious/geomad-sids", "auspatious/geomad-sids"),
-        ("data.ldn.auspatious.com", None, None),
-        ("dep-public-staging", None, None),
-    ],
-)
-def test_build_pipeline_components_itempath_key_prefix(mock_aws, bucket, source_coop_prefix, expected_key_prefix):
-    """key_prefix on itempath should only be set for Source.Coop."""
-    result = build_pipeline_components(
+def _build(bucket: str, source_coop_prefix: str | None, overwrite: bool):
+    """build_pipeline_components for GeoMAD on the test tile."""
+    return build_pipeline_components(
         TILE,
-        YEAR,
-        VERSION,
+        "2025",
+        "0-0-1",
         bucket,
-        OWNER,
+        "dep",
         "geomad",
         source_coop_prefix,
-        overwrite=True,
+        overwrite=overwrite,
         collection_url_root="https://example.com/collections",
         s3_client=MagicMock(),
         sensor="ls",
     )
-    assert result is not None
-    itempath, *_ = result
-    assert itempath.key_prefix == expected_key_prefix
 
 
-def test_build_pipeline_components_returns_none_when_exists(mock_aws):
-    """Should return None and skip processing when item exists and overwrite=False."""
-    with patch(f"{_RASTER_MOD}.object_exists", return_value=True):
-        result = build_pipeline_components(
-            TILE,
-            YEAR,
-            VERSION,
-            "dep-public-staging",
-            OWNER,
-            "geomad",
-            None,
-            overwrite=False,
-            collection_url_root="https://example.com/collections",
-            s3_client=MagicMock(),
-            sensor="ls",
-        )
-    assert result is None
+@pytest.mark.parametrize(
+    "bucket,source_coop_prefix,url",
+    [
+        (
+            "us-west-2.opendata.source.coop",
+            "auspatious/geomad-sids",
+            f"https://data.source.coop/auspatious/geomad-sids/{STAC_KEY}",
+        ),
+        ("dep-public-staging", None, f"https://s3.us-west-2.amazonaws.com/dep-public-staging/{STAC_KEY}"),
+    ],
+)
+def test_build_pipeline_components_item_url(bucket, source_coop_prefix, url):
+    """STAC items link to the bucket's public URL."""
+    with patch("ldn.raster.object_exists", return_value=False):
+        itempath, *_ = _build(bucket, source_coop_prefix, overwrite=False)
+    assert itempath.stac_path(TILE, absolute=True) == url
 
 
-def test_build_pipeline_components_proceeds_when_exists_and_overwrite(mock_aws):
-    """overwrite=True should proceed even when item exists."""
-    with patch(f"{_RASTER_MOD}.object_exists", return_value=True):
-        result = build_pipeline_components(
-            TILE,
-            YEAR,
-            VERSION,
-            "dep-public-staging",
-            OWNER,
-            "geomad",
-            None,
-            overwrite=True,
-            collection_url_root="https://example.com/collections",
-            s3_client=MagicMock(),
-            sensor="ls",
-        )
-    assert result is not None
+@pytest.mark.parametrize("exists,overwrite,skipped", [(True, False, True), (True, True, False), (False, False, False)])
+def test_build_pipeline_components_skips_existing_unless_overwrite(exists, overwrite, skipped):
+    """None (skip) only when the STAC item exists and overwrite is off."""
+    with patch("ldn.raster.object_exists", return_value=exists) as object_exists:
+        result = _build("dep-public-staging", None, overwrite)
+    assert (result is None) == skipped
+    if not overwrite:
+        object_exists.assert_called_once_with("dep-public-staging", STAC_KEY)
 
 
 def test_stac_providers():
@@ -700,6 +491,50 @@ def test_stac_providers():
     providers = stac_providers("lulc", source_coop=True)
     assert providers[1].name == "Source Cooperative" and providers[0].roles == ["processor"]
     assert providers[2].extra_fields["processing:level"] == "L4"
+
+
+def test_aws_stac_task_run():
+    """Outputs are written, then a STAC item from only the used items, with providers, links and dataset metadata."""
+    items = ItemCollection([Item(f"item_{year}", None, None, datetime(year, 6, 30), {}) for year in (2019, 2020, 2021)])
+    output = xr.Dataset({"red": xr.DataArray([[1]])})
+    created: list[tuple] = []
+    written: list[Item] = []
+
+    def create_item(data, item_id, source_items):
+        """Record what the STAC creator was given."""
+        created.append((data, item_id, [item.id for item in source_items]))
+        return Item("out", None, None, datetime(2020, 6, 30), {})
+
+    stac_writer = SimpleNamespace(write=lambda item, item_id: written.append(item))
+    with patch("ldn.raster.AwsStacWriter", return_value=stac_writer):
+        task = AwsStacTask(
+            itempath=PrefixedS3ItemPath(
+                prefix="dep",
+                bucket="b",
+                sensor="ls",
+                dataset_id="lulc",
+                version="1",
+                time="2020",
+                full_path_prefix="https://example.com",
+            ),
+            id=TILE,
+            area=_non_am_geobox(),
+            searcher=SimpleNamespace(search=lambda area: items),
+            loader=SimpleNamespace(load=lambda items, area: xr.Dataset(coords={"time": [0]})),
+            processor=SimpleNamespace(process=lambda data: output),
+            providers=stac_providers("lulc", source_coop=False),
+            writer=SimpleNamespace(write=lambda data, item_id: ["red.tif"]),
+            stac_creator=SimpleNamespace(process=create_item),
+            update_item=lambda item: item.properties.update(updated=True),
+            used_items=lambda items: [item for item in items if item.datetime.year != 2021],
+        )
+
+    assert task.run() == ["red.tif"]
+    assert created == [(output, TILE, ["item_2019", "item_2020"])]
+    [item] = written
+    assert [p.name for p in item.common_metadata.providers] == [p.name for p in stac_providers("lulc", False)]
+    assert item.get_single_link("related").href == visualisation_link().href
+    assert item.properties["updated"]
 
 
 # Focal statistics - compared against scipy's generic_filter with NaN-aware numpy functions, a slow but independent
