@@ -12,7 +12,6 @@ from ldn.training_data import (
     _cci_quality_filter,
     _wc_quality_filter,
     extract_geomad_dem_indices_values,
-    filter_outliers,
     find_agreement,
     lulc_products_for_year,
     remove_nan_samples,
@@ -78,11 +77,10 @@ class TestCciQualityFilter:
         result = _cci_quality_filter(ds)
         assert result.item()
 
-    def test_strict_fails_low_obs(self):
-        """Pixel fails strict filter with obs<3 but passes relaxed."""
+    def test_low_obs_falls_back_to_relaxed(self):
+        """When strict (obs>=3) rejects every pixel, obs>=1 is used."""
         ds = self._make_ds([1], [0], [1])
-        result = _cci_quality_filter(ds)
-        assert result.item()  # Falls back to relaxed
+        assert _cci_quality_filter(ds).item()
 
     def test_not_processed_fails(self):
         """Pixel fails when not processed."""
@@ -208,56 +206,6 @@ class TestRemoveNanSamples:
         result = remove_nan_samples(gdf)
         assert "spatial_ref" not in result.columns
         assert "time" not in result.columns
-
-
-class TestFilterOutliers:
-    def test_removes_some_outliers(self):
-        """Outliers are removed (up to 5% cap per class)."""
-        np.random.seed(42)
-        n = 100
-        # Create cluster with one obvious outlier
-        red = np.concatenate([np.random.normal(0.5, 0.01, n - 1), [10.0]])
-        green = np.concatenate([np.random.normal(0.3, 0.01, n - 1), [10.0]])
-
-        gdf = gpd.GeoDataFrame(
-            {
-                "lulc": [1] * n,
-                "red": red,
-                "green": green,
-                "geometry": [Point(i, i) for i in range(n)],
-            }
-        )
-        result = filter_outliers(gdf)
-        assert len(result) < n
-
-    def test_small_class_skipped(self):
-        """Classes with fewer than 6 samples are not filtered."""
-        gdf = gpd.GeoDataFrame(
-            {
-                "lulc": [1, 1, 1, 1, 1],
-                "red": [0.1, 0.2, 0.3, 0.4, 100.0],
-                "green": [0.1, 0.2, 0.3, 0.4, 100.0],
-                "geometry": [Point(i, i) for i in range(5)],
-            }
-        )
-        result = filter_outliers(gdf)
-        assert len(result) == 5
-
-    def test_cap_limits_removal(self):
-        """At most 5% of samples per class are removed."""
-        np.random.seed(42)
-        n = 200
-        gdf = gpd.GeoDataFrame(
-            {
-                "lulc": [1] * n,
-                "red": np.random.normal(0.5, 0.1, n),
-                "green": np.random.normal(0.3, 0.1, n),
-                "geometry": [Point(i, i) for i in range(n)],
-            }
-        )
-        result = filter_outliers(gdf)
-        removed = n - len(result)
-        assert removed <= int(np.floor(n * 0.05))
 
 
 class TestExtractGeomadDemIndicesValues:

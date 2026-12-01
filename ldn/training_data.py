@@ -1,8 +1,7 @@
 """Generate training data for LULC classification.
 
 Loads the LULC products with data for the year, finds where at least 2 agree, generates stratified random samples,
-extracts GeoMAD band values, filters outliers via K-Means clustering, and
-uploads the result to S3.
+extracts GeoMAD band values, and uploads the result to S3.
 """
 
 import io
@@ -26,10 +25,6 @@ from planetary_computer import sign_url
 from pystac import ItemCollection
 from pystac.client import Client
 from scipy.ndimage import minimum_filter
-from scipy.spatial.distance import cdist
-from sklearn.cluster import KMeans
-from sklearn.metrics import silhouette_score
-from sklearn.preprocessing import StandardScaler
 
 from ldn.aws import s3_client
 from ldn.grids import get_gadm, get_gridspec
@@ -497,86 +492,6 @@ def remove_nan_samples(samples: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     return samples
 
 
-# Outliers can be important. Rare examples of valid members of a class. e.g. muddy water.
-# Should we filter outliers?
-# Is clustering within a class a good idea? 5 sub-classes for a class.
-# Test this. Does it improve the model?
-# Ablation study to test.
-def filter_outliers(samples: gpd.GeoDataFrame, cap: float = 0.05) -> gpd.GeoDataFrame:
-    """Filter outliers per class using K-Means clustering.
-
-    For each class, finds optimal k via silhouette score, then removes
-    the worst `cap` fraction of samples by distance from cluster centroid.
-
-    Args:
-        samples: GeoDataFrame with feature columns and 'lulc' column.
-        cap: Maximum fraction of samples to remove per class.
-
-    Returns:
-        GeoDataFrame with outliers removed.
-    """
-    exclude_cols = ["lulc", "geometry", "time", "spatial_ref"]
-    feature_cols = [c for c in samples.columns if c not in exclude_cols]
-    samples["outlier"] = False
-
-    valid_idx = samples.index
-    X = samples.loc[valid_idx, feature_cols].values
-    scaler = StandardScaler()
-    X_scaled = scaler.fit_transform(X)
-
-    classes = samples.loc[valid_idx, "lulc"].unique()
-
-    for cls in classes:
-        mask = (samples.loc[valid_idx, "lulc"] == cls).values
-        idx = valid_idx[mask]
-        Xc = X_scaled[mask]
-        n = len(Xc)
-
-        if n < 6:
-            continue
-        k_max = min(5, n // 5)
-        if k_max < 2:
-            continue
-
-        best_k, best_score = 2, -1
-        for k in range(2, k_max + 1):
-            km = KMeans(n_clusters=k, random_state=42, n_init=10)
-            labels = km.fit_predict(Xc)
-            score = silhouette_score(Xc, labels)
-            if score > best_score:
-                best_k, best_score = k, score
-
-        km_final = KMeans(n_clusters=best_k, random_state=42, n_init=10).fit(Xc)
-        labels = km_final.labels_
-        centers = km_final.cluster_centers_
-
-        dist_from_centroid = np.zeros(n)
-        for cluster_id in range(best_k):
-            in_cluster = labels == cluster_id
-            pts = Xc[in_cluster]
-            dists = cdist(pts, centers[cluster_id].reshape(1, -1)).flatten()
-            dist_from_centroid[np.where(in_cluster)[0]] = dists
-
-        n_flag = max(1, int(np.floor(n * cap)))
-        worst_idx = np.argsort(dist_from_centroid)[-n_flag:]
-        outlier_mask = np.zeros(n, dtype=bool)
-        outlier_mask[worst_idx] = True
-
-        samples.loc[idx[outlier_mask], "outlier"] = True
-
-        logger.info(
-            f"{cls!s:30s} | n={n:4d} | k={best_k} | sil={best_score:.3f} "
-            f"| outliers={outlier_mask.sum():4d} ({100 * outlier_mask.mean():.1f}%)"
-        )
-
-    total = len(samples)
-    outliers = samples["outlier"].sum()
-    logger.info(f"Total: {total}, Clean: {total - outliers}, Outliers: {outliers}")
-
-    samples = samples[~samples["outlier"]].drop(columns=["outlier"], errors="ignore")
-    return samples
-
-
 def _upload_dataframe_csv_to_s3(df, bucket: str, key: str):
     """Upload a dataframe as CSV to S3 and return the S3 URI.
 
@@ -662,8 +577,8 @@ def make_training_data(
     """Generate training data for a single tile and upload to S3 as CSV.
 
     End-to-end pipeline: loads GeoMAD (from any bucket), loads the 2 or 3 LULC products with data for the year,
-    finds agreement (with the ANCHOR_YEAR agreement as a vote in other years), samples, extracts band values, filters
-    outliers, and writes results locally and to S3 (to any bucket, can be different from the GeoMAD bucket).
+    finds agreement (with the ANCHOR_YEAR agreement as a vote in other years), samples, extracts band values, and
+    writes results locally and to S3 (to any bucket, can be different from the GeoMAD bucket).
     We do not support writing training data to Source.Coop. We can if needed.
 
     Args:
@@ -752,10 +667,6 @@ def make_training_data(
     n_samples = len(samples)
     samples = remove_nan_samples(samples)
     logger.info(f"Removed {n_samples - len(samples)} of {n_samples} samples with NaN features")
-
-    # TODO: Run a baseline version and then test if outlier filtering improves the model and classification.
-    # logger.info("Filtering outliers")
-    # samples = filter_outliers(samples)
 
     out_fname_local = f"ldn/{file_prefix}"
     Path(out_fname_local).parent.mkdir(parents=True, exist_ok=True)

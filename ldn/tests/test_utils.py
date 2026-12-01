@@ -1,15 +1,8 @@
-from unittest.mock import patch
-
 import pytest
 
-from ldn.aws import aws_session
 from ldn.utils import (
-    GEOMAD_DATASET_ID,
     NON_PACIFIC_OWNER,
     PACIFIC_OWNER,
-    SOURCE_COOP_PREFIX_GEOMAD,
-    SOURCE_COOP_PREFIX_LULC,
-    SOURCE_COOP_URL,
     LdnError,
     dataset_prefix,
     get_pathstyle_url_base,
@@ -24,249 +17,110 @@ from ldn.utils import (
 )
 
 
-class TestOwnerForRegion:
-    def test_pacific_default(self):
-        assert owner_for_region("pacific") == PACIFIC_OWNER
-
-    def test_non_pacific_default(self):
-        assert owner_for_region("non-pacific") == NON_PACIFIC_OWNER
-
-    def test_product_owner_overrides_pacific(self):
-        assert owner_for_region("pacific", product_owner="custom") == "custom"
-
-    def test_product_owner_overrides_non_pacific(self):
-        assert owner_for_region("non-pacific", product_owner="custom") == "custom"
-
-    def test_product_owner_none_uses_region(self):
-        assert owner_for_region("pacific", product_owner=None) == PACIFIC_OWNER
+@pytest.mark.parametrize(
+    "region,product_owner,expected",
+    [
+        ("pacific", None, PACIFIC_OWNER),
+        ("non-pacific", None, NON_PACIFIC_OWNER),
+        ("pacific", "custom", "custom"),
+        ("non-pacific", "custom", "custom"),
+    ],
+)
+def test_owner_for_region(region, product_owner, expected):
+    """The region's owner, unless overridden."""
+    assert owner_for_region(region, product_owner) == expected
 
 
-class TestDatasetPrefix:
-    def test_geomad(self):
-        assert dataset_prefix("dep", "ls", "geomad") == "dep_ls_geomad"
-
-    def test_lulc(self):
-        assert dataset_prefix("ci", "ls", "lulc") == "ci_ls_lulc"
-
-
-MODULE = "ldn.utils"
-
-MOCK_BUCKET = "my-test-bucket"
-MOCK_REGION = aws_session.region_name
-MOCK_VERSION = "0-0-1"
-MOCK_DATASET_ID = "geomad"
-
-NO_SOURCE_COOP = (None, None, None)
-WITH_SOURCE_COOP = (SOURCE_COOP_URL, SOURCE_COOP_PREFIX_GEOMAD, SOURCE_COOP_PREFIX_LULC)
+@pytest.mark.parametrize(
+    "owner,dataset,expected",
+    [("dep", "geomad", "dep_ls_geomad"), ("ci", "lulc", "ci_ls_lulc"), (None, "geomad", "ls_geomad")],
+)
+def test_dataset_prefix(owner, dataset, expected):
+    """owner_sensor_dataset, or sensor_dataset without an owner (many-region products)."""
+    assert dataset_prefix(owner, "ls", dataset) == expected
 
 
-class TestGetGeomadStacGeoparquetUrl:
-    @pytest.mark.parametrize(
-        "bucket,expected",
-        [
-            (
-                "us-west-2.opendata.source.coop",
-                f"https://s3.{MOCK_REGION}.amazonaws.com/us-west-2.opendata.source.coop/"
-                f"{SOURCE_COOP_PREFIX_GEOMAD}/ls_geomad/{MOCK_VERSION}/ls_geomad.parquet",
-            ),
-            (
-                "data.ldn.auspatious.com",
-                f"https://s3.{MOCK_REGION}.amazonaws.com/data.ldn.auspatious.com/ls_geomad/{MOCK_VERSION}/ls_geomad.parquet",
-            ),
-            (
-                "dep-public-staging",
-                f"https://s3.{MOCK_REGION}.amazonaws.com/dep-public-staging/ls_geomad/{MOCK_VERSION}/ls_geomad.parquet",
-            ),
-        ],
-    )
-    def test_bucket_styles(self, bucket, expected):
-        key = get_stac_geoparquet_key(
-            bucket=bucket,
-            product_owner=None,
-            sensor="ls",
-            dataset="geomad",
-            version=MOCK_VERSION,
-        )
-        url = get_stac_geoparquet_url(bucket=bucket, key=key)
-        assert url == expected
+def test_version_and_source_coop_prefix_for_dataset():
+    """Each dataset gets its own version and Source.Coop prefix."""
+    assert version_for_dataset("geomad", "1-0-0", "9-9-9") == "1-0-0"
+    assert version_for_dataset("lulc", "9-9-9", "1-0-0") == "1-0-0"
+    assert source_coop_prefix("geomad") == "auspatious/geomad-sids"
+    assert source_coop_prefix("lulc") == "auspatious/lulc-sids"
 
 
-# parse_years tests
+@pytest.mark.parametrize(
+    "bucket,product_owner,dataset,key,public_base",
+    [
+        (
+            "us-west-2.opendata.source.coop",
+            None,
+            "geomad",
+            "auspatious/geomad-sids/ls_geomad/0-0-1/ls_geomad.parquet",
+            "https://data.source.coop",
+        ),
+        (
+            "data.ldn.auspatious.com",
+            None,
+            "lulc",
+            "ls_lulc/0-0-1/ls_lulc.parquet",
+            "https://s3.us-west-2.amazonaws.com/data.ldn.auspatious.com",
+        ),
+        (
+            "dep-public-staging",
+            "dep",
+            "geomad",
+            "dep_ls_geomad/0-0-1/dep_ls_geomad.parquet",
+            "https://s3.us-west-2.amazonaws.com/dep-public-staging",
+        ),
+    ],
+)
+def test_bucket_keys_and_urls(bucket, product_owner, dataset, key, public_base):
+    """Only Source.Coop has a key prefix and its own public URL. Index URLs are always path-style S3."""
+    assert get_stac_geoparquet_key(bucket, product_owner, "ls", dataset, "0-0-1") == key
+    assert get_stac_geoparquet_url(bucket, key) == f"https://s3.us-west-2.amazonaws.com/{bucket}/{key}"
+    assert get_pathstyle_url_base(bucket) == f"https://s3.us-west-2.amazonaws.com/{bucket}"
+    assert get_public_url_base(bucket) == public_base
 
 
 @pytest.mark.parametrize(
     "tile_id,expected",
-    [
-        ("028_030", (28, 30)),
-        ("28_30", (28, 30)),
-        ("28,30", (28, 30)),
-        ("28-30", (28, 30)),
-        ("0_0", (0, 0)),
-        ("066_022", (66, 22)),
-    ],
+    [("028_030", (28, 30)), ("28,30", (28, 30)), ("28-30", (28, 30)), ("0_0", (0, 0))],
 )
 def test_parse_tile_id_valid(tile_id, expected):
+    """Zero padded or not, with any of the separators."""
     assert parse_tile_id(tile_id) == expected
 
 
 @pytest.mark.parametrize(
-    "tile_id",
-    [
-        "28",
-        "28_30_40",
-        "",
-        "abc_def",
-    ],
+    "tile_id,error",
+    [("28", LdnError), ("28_30_40", LdnError), ("", ValueError), ("abc_def", ValueError)],
 )
-def test_parse_tile_id_invalid(tile_id):
-    with pytest.raises((LdnError, ValueError)):
+def test_parse_tile_id_invalid(tile_id, error):
+    """Anything but two integers raises."""
+    with pytest.raises(error):
         parse_tile_id(tile_id)
 
 
 @pytest.mark.parametrize(
     "years,expected",
     [
-        # Single year
         ("2020", [2020]),
-        # Comma-separated
-        ("2020,2021", [2020, 2021]),
         ("2020,2021,2022", [2020, 2021, 2022]),
-        ("2020, 2021", [2020, 2021]),  # with spaces
-        # Range
+        ("2020, 2021", [2020, 2021]),
         ("2010-2023", list(range(2010, 2024))),
-        ("2020-2020", [2020]),  # single-year range
-        ("2021-2022", [2021, 2022]),
+        ("2020-2020", [2020]),
     ],
 )
 def test_parse_years_valid(years, expected):
+    """A year, a comma-separated list, or an inclusive range."""
     assert parse_years(years) == expected
 
 
 @pytest.mark.parametrize(
-    "years",
-    [
-        "abc",
-        "2020,abc",
-        "2020-abc",
-        "",
-    ],
+    "years,match",
+    [("abc", "invalid literal"), ("2020,abc", "invalid literal"), ("", "invalid literal"), ("2023-2020", "Start year")],
 )
-def test_parse_years_invalid(years):
-    with pytest.raises(ValueError):
+def test_parse_years_invalid(years, match):
+    """Non-integers and reversed ranges raise."""
+    with pytest.raises(ValueError, match=match):
         parse_years(years)
-
-
-MODULE = "ldn.utils"
-
-
-@pytest.fixture(autouse=True)
-def mock_constants():
-    with (
-        patch(f"{MODULE}.SOURCE_COOP_PREFIX_GEOMAD", "auspatious/geomad-sids"),
-        patch(f"{MODULE}.SOURCE_COOP_PREFIX_LULC", "auspatious/lulc-sids"),
-    ):
-        yield
-
-
-def test_resolve_dataset_geomad():
-    dataset_id = GEOMAD_DATASET_ID
-    version = version_for_dataset("geomad", "0-0-1", "0-0-2")
-    prefix = source_coop_prefix("geomad")
-    assert dataset_id == "geomad"
-    assert version == "0-0-1"
-    assert prefix == "auspatious/geomad-sids"
-
-
-def test_resolve_dataset_lulc():
-    dataset_id = "lulc"
-    version = version_for_dataset("lulc", "0-0-1", "0-0-2")
-    prefix = source_coop_prefix("lulc")
-    assert dataset_id == "lulc"
-    assert version == "0-0-2"
-    assert prefix == "auspatious/lulc-sids"
-
-
-def test_resolve_dataset_geomad_ignores_lulc_version():
-    version = version_for_dataset("geomad", "1-0-0", "9-9-9")
-    assert version == "1-0-0"
-
-
-def test_resolve_dataset_lulc_ignores_geomad_version():
-    version = version_for_dataset("lulc", "9-9-9", "1-0-0")
-    assert version == "1-0-0"
-
-
-def test_resolve_dataset_prefix_from_constants():
-    geomad_prefix = source_coop_prefix("geomad")
-    lulc_prefix = source_coop_prefix("lulc")
-    assert geomad_prefix == SOURCE_COOP_PREFIX_GEOMAD
-    assert lulc_prefix == SOURCE_COOP_PREFIX_LULC
-
-
-@pytest.mark.parametrize(
-    "bucket,expected",
-    [
-        (
-            "us-west-2.opendata.source.coop",
-            "https://data.source.coop",  # Source.Coop custom URL
-        ),
-        (
-            "data.ldn.auspatious.com",
-            f"https://s3.{MOCK_REGION}.amazonaws.com/data.ldn.auspatious.com",  # path-style (dotted)
-        ),
-        (
-            "dep-public-staging",
-            f"https://s3.{MOCK_REGION}.amazonaws.com/dep-public-staging",  # path-style (plain)
-        ),
-    ],
-)
-def test_get_public_url_base(bucket, expected):
-    assert get_public_url_base(bucket) == expected
-
-
-@pytest.mark.parametrize(
-    "bucket,expected",
-    [
-        (
-            "us-west-2.opendata.source.coop",
-            f"https://s3.{MOCK_REGION}.amazonaws.com/us-west-2.opendata.source.coop",  # path-style
-        ),
-        (
-            "data.ldn.auspatious.com",
-            f"https://s3.{MOCK_REGION}.amazonaws.com/data.ldn.auspatious.com",  # path-style (dotted)
-        ),
-        (
-            "dep-public-staging",
-            f"https://s3.{MOCK_REGION}.amazonaws.com/dep-public-staging",  # path-style (plain)
-        ),
-    ],
-)
-def test_get_pathstyle_url_base(bucket, expected):
-    assert get_pathstyle_url_base(bucket) == expected
-
-
-@pytest.mark.parametrize("bucket", ["dep-public-staging", "data.ldn.auspatious.com"])
-def test_public_url_base_matches_pathstyle_for_non_source_coop(bucket):
-    assert get_public_url_base(bucket) == get_pathstyle_url_base(bucket)
-
-
-def test_parse_years_reversed_range():
-    with pytest.raises(ValueError, match="Start year must be <= end year"):
-        parse_years("2023-2020")
-
-
-def test_parse_years_same_year_range():
-    assert parse_years("2020-2020") == [2020]
-
-
-@pytest.mark.parametrize(
-    "owner,expected",
-    [
-        ("dep", "dep_ls_geomad"),
-        ("ci", "ci_ls_geomad"),
-        (None, "ls_geomad"),
-    ],
-)
-def test_dataset_prefix(owner, expected):
-    with patch(f"{MODULE}.SENSOR", "ls"):
-        assert dataset_prefix(owner, "ls", "geomad") == expected

@@ -18,7 +18,7 @@ from ldn.geomad import (
     InsufficientScenesError,
 )
 from ldn.grids import get_gridspec
-from ldn.raster import LANDSAT_OFFSET, LANDSAT_SCALE, AwsStacTask, build_pipeline_components, stac_providers
+from ldn.raster import LANDSAT_OFFSET, LANDSAT_SCALE, AwsStacTask, build_pipeline_components
 from ldn.utils import (
     GEOMAD_DATASET_ID,
     GEOMAD_VERSION,
@@ -268,18 +268,6 @@ def run(
                 searcher=searcher,
                 loader=loader,
                 processor=processor,
-                providers=stac_providers(GEOMAD_DATASET_ID, _is_source_coop),
-                processing_software=[
-                    "ldn",
-                    "dep-tools",
-                    "datacube-compute",
-                    "odc-stac",
-                    "odc-geo",
-                    "rasterio",  # TODO: Remove this now?
-                    "gdal",
-                    "numpy",
-                    "xarray",
-                ],
                 logger=logger,
                 writer=writer,
                 stac_creator=stac_creator,
