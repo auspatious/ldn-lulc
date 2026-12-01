@@ -4,6 +4,7 @@ import logging
 from typing import Annotated, Literal
 
 import typer
+from dep_tools.stac_utils import PROCESSING_SCHEMA
 from pystac import (
     Collection,
     Extent,
@@ -15,7 +16,7 @@ from pystac import (
 from shapely import box, unary_union
 
 from ldn.aws import s3_client
-from ldn.raster import MAD_BANDS, PROCESSING_EXTENSION, REFLECTANCE_BANDS, stac_providers, visualisation_link
+from ldn.raster import MAD_BANDS, REFLECTANCE_BANDS, stac_providers, visualisation_link
 from ldn.utils import (
     GEOMAD_VERSION,
     LULC_VERSION,
@@ -55,7 +56,7 @@ def _run_create_collection(dataset: Literal["geomad", "lulc"], extent: Extent, c
             extent=extent,
             license="CC-BY-4.0",
             keywords=["Landsat", "GeoMAD", "Pacific"],
-            stac_extensions=[PROCESSING_EXTENSION],
+            stac_extensions=[PROCESSING_SCHEMA],
             providers=stac_providers(dataset, source_coop=True),
             summaries=Summaries(
                 {

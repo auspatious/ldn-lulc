@@ -129,7 +129,7 @@ def _find_existing_tasks(
             sensor=sensor,
             dataset_id=dataset_id,
             version=version,
-            time=task["year"],
+            time=str(task["year"]),
             full_path_prefix=get_public_url_base(bucket),
         )
         if itempath.stac_path(parse_tile_id(task["id"]), absolute=False) in existing_keys:
