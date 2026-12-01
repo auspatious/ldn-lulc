@@ -31,6 +31,7 @@ from ldn.utils import (
     WGS84,
     LdnError,
     get_public_url_base,
+    is_bucket_source_coop,
     source_coop_prefix,
 )
 
@@ -528,6 +529,7 @@ def build_pipeline_components(
         collection_url_root=collection_url_root,
         itempath=itempath,
         with_raster=True,
+        providers=[provider.to_dict() for provider in stac_providers(dataset_id, is_bucket_source_coop(bucket))],
     )
     writer = AwsDsCogWriter(
         itempath,
@@ -626,7 +628,6 @@ class AwsStacTask(AreaTask):
         searcher: Searcher,
         loader: StacLoader,
         processor: Processor,
-        providers: list[Provider],
         writer: AwsDsCogWriter,
         stac_creator: StacCreator,
         update_item: Callable[[Item], None] | None = None,
@@ -636,7 +637,6 @@ class AwsStacTask(AreaTask):
         super().__init__(id, area, loader, processor, writer, logger)
         self.id = id
         self.searcher = searcher
-        self.providers = providers
         self.update_item = update_item
         self.used_items = used_items
         self.stac_creator = stac_creator
@@ -653,11 +653,10 @@ class AwsStacTask(AreaTask):
 
         # Lineage: the input items used (Landsat scenes for GeoMAD, GeoMAD items for LULC), written by dep-tools as a
         # stac-geoparquet source-items asset. Only the processor knows which items it used. dep-tools also adds the
-        # processing extension fields (from the IMAGE_TAG, COMMIT and IMAGE_REPO env vars) and the antimeridian-safe
-        # bbox and geometry.
+        # providers, the processing extension fields (from the IMAGE_TAG, COMMIT and IMAGE_REPO env vars), dep:run_id
+        # (from ARGO_WORKFLOW_NAME) and the antimeridian-safe bbox and geometry.
         used = items if self.used_items is None else self.used_items(items)
         stac_item = self.stac_creator.process(output_data, self.id, source_items=used)
-        stac_item.common_metadata.providers = self.providers
         stac_item.add_link(visualisation_link())
         if self.update_item is not None:
             self.update_item(stac_item)

@@ -464,10 +464,13 @@ def _build(bucket: str, source_coop_prefix: str | None, overwrite: bool):
     ],
 )
 def test_build_pipeline_components_item_url(bucket, source_coop_prefix, url):
-    """STAC items link to the bucket's public URL."""
+    """STAC items link to the bucket's public URL, and name its host as a provider."""
     with patch("ldn.raster.object_exists", return_value=False):
-        itempath, *_ = _build(bucket, source_coop_prefix, overwrite=False)
+        itempath, stac_creator, _ = _build(bucket, source_coop_prefix, overwrite=False)
     assert itempath.stac_path(TILE, absolute=True) == url
+    # Passed to dep-tools' get_stac_item, which sets them on the item.
+    hosts = [p["name"] for p in stac_creator._kwargs["providers"] if "host" in p["roles"]]
+    assert hosts == ["Source Cooperative" if source_coop_prefix else "Digital Earth Pacific"]
 
 
 @pytest.mark.parametrize("exists,overwrite,skipped", [(True, False, True), (True, True, False), (False, False, False)])
@@ -494,7 +497,7 @@ def test_stac_providers():
 
 
 def test_aws_stac_task_run():
-    """Outputs are written, then a STAC item from only the used items, with providers, links and dataset metadata."""
+    """Outputs are written, then a STAC item from only the used items, with its link and dataset metadata."""
     items = ItemCollection([Item(f"item_{year}", None, None, datetime(year, 6, 30), {}) for year in (2019, 2020, 2021)])
     output = xr.Dataset({"red": xr.DataArray([[1]])})
     created: list[tuple] = []
@@ -522,7 +525,6 @@ def test_aws_stac_task_run():
             searcher=SimpleNamespace(search=lambda area: items),
             loader=SimpleNamespace(load=lambda items, area: xr.Dataset(coords={"time": [0]})),
             processor=SimpleNamespace(process=lambda data: output),
-            providers=stac_providers("lulc", source_coop=False),
             writer=SimpleNamespace(write=lambda data, item_id: ["red.tif"]),
             stac_creator=SimpleNamespace(process=create_item),
             update_item=lambda item: item.properties.update(updated=True),
@@ -532,7 +534,6 @@ def test_aws_stac_task_run():
     assert task.run() == ["red.tif"]
     assert created == [(output, TILE, ["item_2019", "item_2020"])]
     [item] = written
-    assert [p.name for p in item.common_metadata.providers] == [p.name for p in stac_providers("lulc", False)]
     assert item.get_single_link("related").href == visualisation_link().href
     assert item.properties["updated"]
 
