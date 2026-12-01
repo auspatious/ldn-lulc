@@ -2,7 +2,6 @@ from unittest.mock import patch
 
 import pytest
 
-from ldn.aws import aws_session
 from ldn.utils import (
     GEOMAD_DATASET_ID,
     SOURCE_COOP_PREFIX_GEOMAD,
@@ -33,7 +32,6 @@ class TestDatasetPrefix:
 MODULE = "ldn.utils"
 
 MOCK_BUCKET = "my-test-bucket"
-MOCK_REGION = aws_session.region_name
 MOCK_VERSION = "0-0-1"
 MOCK_DATASET_ID = "geomad"
 
@@ -47,17 +45,17 @@ class TestGetGeomadStacGeoparquetUrl:
         [
             (
                 "us-west-2.opendata.source.coop",
-                f"https://s3.{MOCK_REGION}.amazonaws.com/us-west-2.opendata.source.coop/"
+                f"https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop/"
                 f"{SOURCE_COOP_PREFIX_GEOMAD}/ls_geomad/{MOCK_VERSION}/ls_geomad.parquet",
             ),
             (
                 "data.ldn.auspatious.com",
-                f"https://s3.{MOCK_REGION}.amazonaws.com/data.ldn.auspatious.com/dep_ls_geomad/{MOCK_VERSION}/"
+                f"https://s3.us-west-2.amazonaws.com/data.ldn.auspatious.com/dep_ls_geomad/{MOCK_VERSION}/"
                 "dep_ls_geomad.parquet",
             ),
             (
                 "dep-public-staging",
-                f"https://s3.{MOCK_REGION}.amazonaws.com/dep-public-staging/dep_ls_geomad/{MOCK_VERSION}/dep_ls_geomad.parquet",
+                f"https://s3.us-west-2.amazonaws.com/dep-public-staging/dep_ls_geomad/{MOCK_VERSION}/dep_ls_geomad.parquet",
             ),
         ],
     )
@@ -193,11 +191,11 @@ def test_resolve_dataset_prefix_from_constants():
         ),
         (
             "data.ldn.auspatious.com",
-            f"https://s3.{MOCK_REGION}.amazonaws.com/data.ldn.auspatious.com",  # path-style (dotted)
+            "https://s3.us-west-2.amazonaws.com/data.ldn.auspatious.com",  # path-style (dotted)
         ),
         (
             "dep-public-staging",
-            f"https://s3.{MOCK_REGION}.amazonaws.com/dep-public-staging",  # path-style (plain)
+            "https://s3.us-west-2.amazonaws.com/dep-public-staging",  # path-style (plain)
         ),
     ],
 )
@@ -210,15 +208,15 @@ def test_get_public_url_base(bucket, expected):
     [
         (
             "us-west-2.opendata.source.coop",
-            f"https://s3.{MOCK_REGION}.amazonaws.com/us-west-2.opendata.source.coop",  # path-style
+            "https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop",  # path-style
         ),
         (
             "data.ldn.auspatious.com",
-            f"https://s3.{MOCK_REGION}.amazonaws.com/data.ldn.auspatious.com",  # path-style (dotted)
+            "https://s3.us-west-2.amazonaws.com/data.ldn.auspatious.com",  # path-style (dotted)
         ),
         (
             "dep-public-staging",
-            f"https://s3.{MOCK_REGION}.amazonaws.com/dep-public-staging",  # path-style (plain)
+            "https://s3.us-west-2.amazonaws.com/dep-public-staging",  # path-style (plain)
         ),
     ],
 )
