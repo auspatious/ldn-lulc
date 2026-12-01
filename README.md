@@ -545,13 +545,77 @@ The bucket decides which regions it holds, and where `index-to-stac-geoparquet` 
 
 **4. Get AWS access**
 
-See [DEP's AWS SSO docs](https://github.com/digitalearthpacific/internal-documentation/blob/main/technical/1-systems-access.md).
+Where each run writes:
+
+| Where | GeoMAD | LULC |
+|---|---|---|
+| Local (manual end-to-end tests) | DEP staging | DEP staging |
+| Argo | DEP staging, DEP production, Source.Coop | DEP staging, DEP production, Source.Coop |
+
+Each run uses one AWS identity, from the standard AWS credentials chain: an SSO profile locally (`AWS_PROFILE`), and the
+workflow's service account in Argo. No other credentials or endpoints are set.
+
+Locally, use an SSO profile for the DEP staging account (see
+[DEP's AWS SSO docs](https://github.com/digitalearthpacific/internal-documentation/blob/main/technical/1-systems-access.md)):
 
 ```bash
 aws configure sso --profile <profile_name>
 aws sso login --profile <profile_name>
 export AWS_PROFILE=<profile_name>
+aws sts get-caller-identity  # Check which identity will write.
 ```
+
+In Argo, each workflow template sets its service account (`serviceAccountName`), which must match its bucket:
+`public-bucket-writer` for DEP staging (`dep-public-staging`), and `open-data-bucket-writer` for DEP production
+(`dep-public-data`) and Source.Coop (`us-west-2.opendata.source.coop`).
+
+Source.Coop is only written from Argo. Its bucket policy trusts one role
+(`svc-data-writer-auspatious-source-coop`), a production credential that isn't assumed from local machines. Source.Coop's
+S3 proxy and its temporary credentials aren't supported: they need a different bucket name, key prefix and region, and
+the proxy doesn't support all the S3 requests ldn makes.
+
+What each run reads:
+
+- GeoMAD reads Landsat from the `usgs-landsat` bucket, which is requester pays: it needs AWS credentials, and the
+  transfer is billed to the run's AWS account.
+- LULC reads GeoMAD (its STAC-Geoparquet index and COGs) over public https, from any bucket, including Source.Coop.
+  It reads the DEM from Planetary Computer (signed URLs) and the model over https. None of these need AWS
+  credentials, so LULC can read Source.Coop GeoMAD while writing to DEP staging.
+
+Writing to Source.Coop differs from DEP staging in:
+
+1. The identity and bucket policy.
+2. The key prefix (`auspatious/geomad-sids/` or `auspatious/lulc-sids/`) and public URLs (`https://data.source.coop`),
+   which are covered by unit tests.
+3. Reading the new COGs back through `https://data.source.coop`, Source.Coop's public proxy: dep-tools opens each COG
+   it wrote through its public URL to make the STAC item.
+4. A HeadBucket request, made by dep-tools before writing each tile's `source-items` file, which needs
+   `s3:ListBucket` on the bucket.
+
+Everything else is the same code, so test it locally against DEP staging. 1, 3 and 4 can only be tested in Argo.
+
+Local end-to-end test, on one decimated Pacific tile with a throwaway version (e.g. `e2e-<your name>`), against DEP
+staging:
+
+```bash
+VERSION=e2e-<your name>
+ldn geomad run --tile-id 066_021 --region pacific --year 2020 --version $VERSION --decimated \
+  --bucket dep-public-staging
+ldn index-to-stac-geoparquet --dataset geomad --geomad-version $VERSION --single-region --product-owner dep \
+  --bucket dep-public-staging
+ldn lulc run --tile-id 066_021 --region pacific --year 2020 --version $VERSION --decimated \
+  --geomad-version $VERSION --geomad-bucket dep-public-staging --single-region-geomad --product-owner dep \
+  --output-bucket dep-public-staging \
+  --model-path https://dep-public-staging.s3.us-west-2.amazonaws.com/dep_ls_lulc/models/0-2-2/lulc_random_forest_model.joblib
+ldn index-to-stac-geoparquet --dataset lulc --lulc-version $VERSION --single-region --product-owner dep \
+  --bucket dep-public-staging
+```
+
+Check that the STAC items, COGs, `source-items` files and indexes open from their public URLs, then delete the
+throwaway version: `aws s3 rm --recursive s3://dep-public-staging/dep_ls_geomad/$VERSION/` (and `dep_ls_lulc`).
+
+Before a release, run one Source.Coop tile in Argo with a throwaway version, then again with `--overwrite`, and check
+the STAC items' hrefs and raster info. This tests 1, 3 and 4 above.
 
 **5. Run the CLI tool**
 
