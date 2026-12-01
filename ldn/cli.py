@@ -1,15 +1,15 @@
+import asyncio
 import json
 import logging
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated, Literal
 
-import rustac
 import typer
-from rustac import write_sync
+from dep_tools.aws import s3_store
+from dep_tools.stac_geoparquet import PARQUET_MEDIA_TYPE, read_stac_items, write_stac_geoparquet
 
 from ldn import get_version
-from ldn.aws import get_credential_provider, s3_client
+from ldn.aws import s3_client
 from ldn.cli_collection import collection_app
 from ldn.cli_geomad import geomad_app
 from ldn.cli_grid import cli_grid_app
@@ -18,6 +18,7 @@ from ldn.lulc import run_classify_task
 from ldn.raster import PrefixedS3ItemPath
 from ldn.training_data import cli_training_app
 from ldn.utils import (
+    BUCKET_REGION,
     GEOMAD_VERSION,
     LULC_VERSION,
     REGION_PREFIXES,
@@ -188,26 +189,6 @@ def print_tasks(
     return
 
 
-def _load_stac_docs(bucket: str, keys: list[str]) -> list[dict]:
-    """Load STAC item JSON documents from S3 concurrently.
-
-    Args:
-        bucket: S3 bucket name.
-        keys: S3 object keys to load.
-
-    Returns:
-        List of parsed STAC item dictionaries, in the same order as keys.
-    """
-
-    def fetch(key: str) -> dict:
-        """Download and parse one STAC item."""
-        return json.loads(s3_client.get_object(Bucket=bucket, Key=key)["Body"].read())
-
-    # 10 threads to match the shared boto3 client's connection pool (botocore's default max_pool_connections).
-    with ThreadPoolExecutor(max_workers=10) as executor:
-        return list(executor.map(fetch, keys))
-
-
 @app.command()
 def index_to_stac_geoparquet(
     dataset: Literal["geomad", "lulc"] = typer.Option(..., help="Dataset type to index: 'geomad', or 'lulc'."),
@@ -232,24 +213,26 @@ def index_to_stac_geoparquet(
     prefixes = [f"{region_prefix(bucket, region, sensor, dataset)}/{version}/" for region in bucket_regions(bucket)]
     parquet_key = get_stac_geoparquet_key(bucket, sensor, dataset, version)
 
-    keys = []
-    for prefix in prefixes:
-        prefix_keys = _find_stac_items_s3(bucket, prefix)
-        logger.info(f"Found {len(prefix_keys)} STAC items under '{prefix}'")
-        # Every region the bucket holds must be in its index, or tasks reading it fail later with missing items.
-        if not prefix_keys:
-            raise LdnError(f"No STAC items found under '{prefix}', cannot build index.")
-        keys += prefix_keys
-    logger.info(f"Loading {len(keys)} STAC items")
-    docs = _load_stac_docs(bucket, keys)
+    store = s3_store(bucket, BUCKET_REGION, default_content_type=PARQUET_MEDIA_TYPE)
 
-    store = rustac.store.S3Store(
-        bucket, credential_provider=get_credential_provider()
-    )  # TODO: Fix type of rustac.store
+    async def batches():
+        """Yield the STAC items under each prefix in batches, logging how many each had."""
+        for prefix in prefixes:
+            count = 0
+            async for batch in read_stac_items(store, prefix):
+                count += len(batch)
+                yield batch
+            logger.info(f"Found {count} STAC items under '{prefix}'.")
+            # Every region the bucket holds must be in its index, or tasks reading it fail later with missing items.
+            # Raising stops the write before it finishes, so no partial index is written.
+            if not count:
+                raise LdnError(f"No STAC items found under '{prefix}', cannot build index.")
+
+    # Streamed: items are read concurrently and written as they arrive.
     url = f"{get_pathstyle_url_base(bucket)}/{parquet_key}"
-    logger.info(f"Writing STAC-Geoparquet ({len(docs)} items) to {url}")
-    write_sync(parquet_key, docs, store=store)
-    logger.info(f"Done. Wrote {len(docs)} items to {url}")
+    logger.info(f"Writing STAC-Geoparquet to {url}")
+    count = asyncio.run(write_stac_geoparquet(batches(), parquet_key, store))
+    logger.info(f"Done. Wrote {count} items to {url}")
 
 
 if __name__ == "__main__":
