@@ -24,11 +24,11 @@ from ldn.utils import (
     LdnError,
     collection_id,
     collection_key,
+    collection_url,
     get_public_url_base,
     get_stac_geoparquet_key,
     is_bucket_source_coop,
     load_stac_geoparquet_features,
-    source_coop_prefix,
     version_for_dataset,
 )
 
@@ -154,7 +154,6 @@ def create_collection(
     version = version_for_dataset(dataset, geomad_version, lulc_version)
 
     _collection_id = collection_id(bucket, sensor, dataset)
-    collection_url_root = f"{get_public_url_base(bucket)}/{source_coop_prefix(dataset)}/collections/{_collection_id}"
 
     parquet_key = get_stac_geoparquet_key(bucket, sensor, dataset, version)
 
@@ -164,7 +163,7 @@ def create_collection(
 
     collection.remove_links("root")
     collection.remove_links("self")
-    collection.set_self_href(f"{collection_url_root}")
+    collection.set_self_href(collection_url(bucket, sensor, dataset, None))
     collection.add_link(visualisation_link())
 
     collection.validate()

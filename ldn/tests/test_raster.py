@@ -621,7 +621,6 @@ def test_build_pipeline_components_uses_public_url_base_for_full_path_prefix(moc
             "geomad",
             None,
             overwrite=True,
-            collection_url_root="https://example.com/collections",
             s3_client=MagicMock(),
             sensor="ls",
         )
@@ -649,7 +648,6 @@ def test_build_pipeline_components_itempath_key_prefix(mock_aws, bucket, source_
         "geomad",
         source_coop_prefix,
         overwrite=True,
-        collection_url_root="https://example.com/collections",
         s3_client=MagicMock(),
         sensor="ls",
     )
@@ -670,7 +668,6 @@ def test_build_pipeline_components_returns_none_when_exists(mock_aws):
             "geomad",
             None,
             overwrite=False,
-            collection_url_root="https://example.com/collections",
             s3_client=MagicMock(),
             sensor="ls",
         )
@@ -689,7 +686,6 @@ def test_build_pipeline_components_proceeds_when_exists_and_overwrite(mock_aws):
             "geomad",
             None,
             overwrite=True,
-            collection_url_root="https://example.com/collections",
             s3_client=MagicMock(),
             sensor="ls",
         )
@@ -803,7 +799,7 @@ def test_aws_stac_task_sets_the_buckets_collection():
             writer=MagicMock(write=lambda data, item_id: []),
             stac_creator=MagicMock(process=lambda data, item_id: item),
             collection_id="ls_geomad",
-            collection_url_root="https://example.com/collections",
+            collection_url="https://example.com/collections/ls_geomad",
         )
     task.run()
 
@@ -826,7 +822,6 @@ def test_build_pipeline_components_refuses_non_pacific_in_dep_buckets():
             "geomad",
             None,
             overwrite=True,
-            collection_url_root="https://example.com/collections",
             s3_client=MagicMock(),
             sensor="ls",
         )

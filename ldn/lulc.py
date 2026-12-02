@@ -49,6 +49,7 @@ from ldn.utils import (
     LdnError,
     collection_id,
     collection_key,
+    collection_url,
     get_public_url_base,
     get_stac_geoparquet_key,
     get_stac_geoparquet_url,
@@ -483,8 +484,8 @@ def run_classify_task(
     collection_url_root: Annotated[
         str | None,
         typer.Option(
-            help="Override the default collection URL root"
-            " e.g for a STAC API like 'https://stac.digitalearthpacific.org/collections'"
+            help="Collection URL root of a STAC API, e.g. DEP's 'https://stac.digitalearthpacific.org/collections'. "
+            "Unset for the static collection.json next to the bucket's index (e.g. on Source.Coop)."
         ),
     ] = None,
     gap_fill_years: Annotated[
@@ -537,12 +538,7 @@ def run_classify_task(
 
     configure_s3_access_profile()  # Access must be configured here for Dask.
 
-    # TODO: Could this block be a function because it will be done in cli_collection.py?
     _is_source_coop = is_bucket_source_coop(output_bucket)
-    public_url = get_public_url_base(output_bucket)
-    if _is_source_coop:
-        public_url = f"{public_url}/{SOURCE_COOP_PREFIX_LULC}"
-    collection_url_root = collection_url_root or f"{public_url}/collections"
 
     components = build_pipeline_components(
         tile_id_tuple,
@@ -553,7 +549,6 @@ def run_classify_task(
         LULC_DATASET_ID,
         SOURCE_COOP_PREFIX_LULC if _is_source_coop else None,
         overwrite,
-        collection_url_root=collection_url_root,
         s3_client=s3_client,
         sensor=sensor,
     )
@@ -618,7 +613,7 @@ def run_classify_task(
                     "scikit-learn",
                 ],
                 collection_id=collection_id(output_bucket, sensor, LULC_DATASET_ID),
-                collection_url_root=collection_url_root,
+                collection_url=collection_url(output_bucket, sensor, LULC_DATASET_ID, collection_url_root),
                 update_item=partial(_add_lulc_stac_metadata, model_path=model_path, nodata_value=nodata_value),
                 used_items=processor.used_items,
                 logger=logger,

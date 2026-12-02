@@ -500,7 +500,6 @@ def build_pipeline_components(
     dataset_id: Literal["geomad", "lulc"],
     source_coop_prefix: str | None,
     overwrite: bool,
-    collection_url_root: str,
     s3_client: BaseClient,
     sensor: str,
 ) -> tuple[PrefixedS3ItemPath, StacCreator, AwsDsCogWriter] | None:
@@ -532,8 +531,8 @@ def build_pipeline_components(
 
     # Items use the projection and raster extensions at v1.1.0, not their latest versions, because rio-stac (used by
     # StacCreator) hard-codes them: https://github.com/developmentseed/rio-stac/issues/64
+    # AwsStacTask sets the item's collection and its link, so StacCreator's collection URL root isn't used.
     stac_creator = StacCreator(
-        collection_url_root=collection_url_root,
         itempath=itempath,
         with_raster=True,
     )
@@ -717,7 +716,7 @@ class AwsStacTask(AreaTask):
         writer: AwsDsCogWriter,
         stac_creator: StacCreator,
         collection_id: str,
-        collection_url_root: str,
+        collection_url: str,
         update_item: Callable[[Item], None] | None = None,
         used_items: Callable[[ItemCollection], list[Item]] | None = None,
         logger: logging.Logger = logger,
@@ -731,7 +730,7 @@ class AwsStacTask(AreaTask):
         self.used_items = used_items
         self.stac_creator = stac_creator
         self.collection_id = collection_id
-        self.collection_url_root = collection_url_root
+        self.collection_url = collection_url
         self.stac_writer = AwsStacWriter(itempath)
 
     def run(self):
@@ -748,9 +747,7 @@ class AwsStacTask(AreaTask):
         # the item's prefix (e.g. 'dep_ls_geomad').
         stac_item.collection_id = self.collection_id
         stac_item.remove_links("collection")
-        stac_item.add_link(
-            Link("collection", f"{self.collection_url_root}/{self.collection_id}", media_type="application/json")
-        )
+        stac_item.add_link(Link("collection", self.collection_url, media_type="application/json"))
         stac_item.bbox = _antimeridian_safe_bbox(self.area, stac_item.bbox)
         stac_item.geometry = _antimeridian_safe_geometry(self.area, stac_item.geometry)
         _add_processing_extension(stac_item, self.processing_software, self.providers)

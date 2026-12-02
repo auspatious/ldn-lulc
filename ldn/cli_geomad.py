@@ -27,7 +27,7 @@ from ldn.utils import (
     SOURCE_COOP_BUCKET,
     SOURCE_COOP_PREFIX_GEOMAD,
     collection_id,
-    get_public_url_base,
+    collection_url,
     is_bucket_source_coop,
     parse_tile_id,
 )
@@ -99,8 +99,8 @@ def run(
     collection_url_root: Annotated[
         str | None,
         typer.Option(
-            help="Override the default collection URL root"
-            " e.g for a STAC API like 'https://stac.digitalearthpacific.org/collections'"
+            help="Collection URL root of a STAC API, e.g. DEP's 'https://stac.digitalearthpacific.org/collections'. "
+            "Unset for the static collection.json next to the bucket's index (e.g. on Source.Coop)."
         ),
     ] = None,
     sensor: Annotated[str, typer.Option(help="Sensor name, e.g. 'ls'.")] = SENSOR,
@@ -188,12 +188,7 @@ def run(
 
     configure_s3_access_profile()  # Access must be configured here for Dask.
 
-    # TODO: Could this block be a function because it will be done in cli_collection.py?
     _is_source_coop = is_bucket_source_coop(bucket)
-    public_url = get_public_url_base(bucket)
-    if _is_source_coop:
-        public_url = f"{public_url}/{SOURCE_COOP_PREFIX_GEOMAD}"
-    collection_url_root = collection_url_root or f"{public_url}/collections"
 
     components = build_pipeline_components(
         tile_id_tuple,
@@ -204,7 +199,6 @@ def run(
         GEOMAD_DATASET_ID,
         SOURCE_COOP_PREFIX_GEOMAD if _is_source_coop else None,
         overwrite,
-        collection_url_root=collection_url_root,
         s3_client=s3_client,
         sensor=sensor,
     )
@@ -267,7 +261,7 @@ def run(
                 processor=processor,
                 providers=stac_providers(GEOMAD_DATASET_ID, _is_source_coop),
                 collection_id=collection_id(bucket, sensor, GEOMAD_DATASET_ID),
-                collection_url_root=collection_url_root,
+                collection_url=collection_url(bucket, sensor, GEOMAD_DATASET_ID, collection_url_root),
                 processing_software=[
                     "ldn",
                     "dep-tools",

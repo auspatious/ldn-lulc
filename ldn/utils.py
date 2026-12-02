@@ -198,6 +198,19 @@ def collection_key(bucket: str, sensor: str, dataset: Literal["geomad", "lulc"],
     return product_key(bucket, dataset, f"{collection_id(bucket, sensor, dataset)}/{path}")
 
 
+def collection_url(
+    bucket: str, sensor: str, dataset: Literal["geomad", "lulc"], collection_url_root: str | None
+) -> str:
+    """URL of the bucket's collection for a dataset.
+
+    In a STAC API when collection_url_root is set (e.g. DEP's, which dep-stac manages), otherwise the static
+    collection.json in the collection folder (e.g. on Source.Coop).
+    """
+    if collection_url_root:
+        return f"{collection_url_root}/{collection_id(bucket, sensor, dataset)}"
+    return f"{get_public_url_base(bucket)}/{collection_key(bucket, sensor, dataset, 'collection.json')}"
+
+
 def get_stac_geoparquet_key(bucket: str, sensor: str, dataset: Literal["geomad", "lulc"], version: str) -> str:
     """Return the S3 key of a bucket's STAC-Geoparquet index for a dataset version (no bucket).
 
