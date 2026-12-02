@@ -28,7 +28,6 @@ from ldn.utils import (
     SOURCE_COOP_PREFIX_GEOMAD,
     get_public_url_base,
     is_bucket_source_coop,
-    owner_for_region,
     parse_tile_id,
 )
 
@@ -168,8 +167,6 @@ def run(
 
     grid = get_gridspec(region=region)
     geobox = grid.tile_geobox(tile_id_tuple)
-    # GeoMAD output is written under the region's owner prefix (e.g. 'dep_ls_geomad').
-    owner = owner_for_region(region)
 
     if decimated:
         logger.warning("Warning, using decimated (low resolution) for testing purposes.")
@@ -202,7 +199,7 @@ def run(
         year,
         version,
         bucket,
-        owner,
+        region,  # GeoMAD output is written under the region's prefix (e.g. 'dep_ls_geomad').
         GEOMAD_DATASET_ID,
         SOURCE_COOP_PREFIX_GEOMAD if _is_source_coop else None,
         overwrite,

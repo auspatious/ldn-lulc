@@ -28,7 +28,7 @@ from ldn.utils import (
     get_stac_geoparquet_key,
     get_stac_geoparquet_url,
     is_bucket_source_coop,
-    owner_for_region,
+    REGION_PREFIXES,
     parse_tile_id,
     parse_years,
     source_coop_prefix,
@@ -106,12 +106,12 @@ def _find_existing_tasks(
 ):
     """Check which tasks already have outputs using S3 listing.
 
-    Lists all STAC items under each task region's owner prefix and returns
+    Lists all STAC items under each task region's prefix and returns
     a set of (id, year) tuples for tasks whose output already exists.
     """
     existing_keys: set[str] = set()
-    for owner in {owner_for_region(task["region"]) for task in input_tasks}:
-        s3_prefix = f"{build_prefix(bucket, owner, sensor, dataset_id, version)}/"
+    for region in {task["region"] for task in input_tasks}:
+        s3_prefix = f"{build_prefix(bucket, region, sensor, dataset_id, version)}/"
         logger.info(f"Finding STAC items under prefix: {s3_prefix}")
         existing_keys |= set(_find_stac_items_s3(bucket, s3_prefix))
     logger.info(
@@ -124,7 +124,7 @@ def _find_existing_tasks(
     for task in input_tasks:
         itempath = PrefixedS3ItemPath(
             key_prefix=sc_prefix,
-            prefix=owner_for_region(task["region"]),
+            prefix=REGION_PREFIXES[task["region"]],
             bucket=bucket,
             sensor=sensor,
             dataset_id=dataset_id,
@@ -212,7 +212,7 @@ def _load_stac_docs(bucket: str, keys: list[str]) -> list[dict]:
 def index_to_stac_geoparquet(
     dataset: Literal["geomad", "lulc"] = typer.Option(..., help="Dataset type to index: 'geomad', or 'lulc'."),
     region: Literal["pacific", "non-pacific"] = typer.Option(
-        ..., help="Region to index. Each region has its own index, under its owner's prefix (e.g. 'dep_ls_geomad')."
+        ..., help="Region to index. Each region has its own index, under its prefix (e.g. 'dep_ls_geomad')."
     ),
     geomad_version: str = typer.Option(GEOMAD_VERSION, help="Version string for GeoMAD dataset."),
     lulc_version: str = typer.Option(LULC_VERSION, help="Version string for LULC dataset."),
@@ -221,7 +221,7 @@ def index_to_stac_geoparquet(
 ) -> None:
     """Build a STAC-Geoparquet index of a region's STAC items for a dataset version.
 
-    Reads the STAC items under the region's owner prefix (e.g. 'dep_ls_geomad/0-3-0/') and writes the index next to
+    Reads the STAC items under the region's prefix (e.g. 'dep_ls_geomad/0-3-0/') and writes the index next to
     them (e.g. 'dep_ls_geomad/0-3-0/dep_ls_geomad.parquet'). To index an existing version, run this on it: its STAC
     items are all that is needed.
 
@@ -234,9 +234,8 @@ def index_to_stac_geoparquet(
         sensor: Sensor name, e.g. 'ls' for Landsat.
     """
     version = version_for_dataset(dataset, geomad_version, lulc_version)
-    owner = owner_for_region(region)
-    prefix = f"{build_prefix(bucket, owner, sensor, dataset, version)}/"
-    parquet_key = get_stac_geoparquet_key(bucket, owner, sensor, dataset, version)
+    prefix = f"{build_prefix(bucket, region, sensor, dataset, version)}/"
+    parquet_key = get_stac_geoparquet_key(bucket, region, sensor, dataset, version)
 
     logger.info(f"Listing STAC items under '{prefix}'")
     keys = _find_stac_items_s3(bucket, prefix)

@@ -33,6 +33,7 @@ from scipy.ndimage import uniform_filter
 from shapely.geometry import box, shape
 
 from ldn.utils import (
+    REGION_PREFIXES,
     WGS84,
     LdnError,
     get_public_url_base,
@@ -494,7 +495,7 @@ def build_pipeline_components(
     year: str,
     version: str,
     bucket: str,
-    owner: str,
+    region: Literal["pacific", "non-pacific"],
     dataset_id: Literal["geomad", "lulc"],
     source_coop_prefix: str | None,
     overwrite: bool,
@@ -510,7 +511,7 @@ def build_pipeline_components(
 
     itempath = PrefixedS3ItemPath(
         key_prefix=source_coop_prefix,
-        prefix=owner,
+        prefix=REGION_PREFIXES[region],
         bucket=bucket,
         sensor=sensor,
         dataset_id=dataset_id,

@@ -5,8 +5,6 @@ import pytest
 from ldn.aws import aws_session
 from ldn.utils import (
     GEOMAD_DATASET_ID,
-    NON_PACIFIC_OWNER,
-    PACIFIC_OWNER,
     SOURCE_COOP_PREFIX_GEOMAD,
     SOURCE_COOP_PREFIX_LULC,
     SOURCE_COOP_URL,
@@ -16,7 +14,6 @@ from ldn.utils import (
     get_public_url_base,
     get_stac_geoparquet_key,
     get_stac_geoparquet_url,
-    owner_for_region,
     parse_tile_id,
     parse_years,
     source_coop_prefix,
@@ -24,20 +21,12 @@ from ldn.utils import (
 )
 
 
-class TestOwnerForRegion:
-    def test_pacific_default(self):
-        assert owner_for_region("pacific") == PACIFIC_OWNER
-
-    def test_non_pacific_default(self):
-        assert owner_for_region("non-pacific") == NON_PACIFIC_OWNER
-
-
 class TestDatasetPrefix:
     def test_geomad(self):
-        assert dataset_prefix("dep", "ls", "geomad") == "dep_ls_geomad"
+        assert dataset_prefix("pacific", "ls", "geomad") == "dep_ls_geomad"
 
     def test_lulc(self):
-        assert dataset_prefix("ci", "ls", "lulc") == "ci_ls_lulc"
+        assert dataset_prefix("non-pacific", "ls", "lulc") == "ci_ls_lulc"
 
 
 MODULE = "ldn.utils"
@@ -74,7 +63,7 @@ class TestGetGeomadStacGeoparquetUrl:
     def test_bucket_styles(self, bucket, expected):
         key = get_stac_geoparquet_key(
             bucket=bucket,
-            owner="dep",
+            region="pacific",
             sensor="ls",
             dataset="geomad",
             version=MOCK_VERSION,
@@ -252,12 +241,12 @@ def test_parse_years_same_year_range():
 
 
 @pytest.mark.parametrize(
-    "owner,expected",
+    "region,expected",
     [
-        ("dep", "dep_ls_geomad"),
-        ("ci", "ci_ls_geomad"),
+        ("pacific", "dep_ls_geomad"),
+        ("non-pacific", "ci_ls_geomad"),
     ],
 )
-def test_dataset_prefix(owner, expected):
+def test_dataset_prefix(region, expected):
     with patch(f"{MODULE}.SENSOR", "ls"):
-        assert dataset_prefix(owner, "ls", "geomad") == expected
+        assert dataset_prefix(region, "ls", "geomad") == expected

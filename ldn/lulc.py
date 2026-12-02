@@ -41,15 +41,17 @@ from ldn.utils import (
     LULC_DATASET_ID,
     LULC_NODATA,
     LULC_VERSION,
+    MODEL_VERSION,
+    REGION_PREFIXES,
     SENSOR,
     SOURCE_COOP_BUCKET,
     SOURCE_COOP_PREFIX_LULC,
+    SOURCE_COOP_URL,
     LdnError,
     get_public_url_base,
     get_stac_geoparquet_key,
     get_stac_geoparquet_url,
     is_bucket_source_coop,
-    owner_for_region,
     parse_tile_id,
 )
 
@@ -90,8 +92,7 @@ class GeomadSearcher(Searcher):
         """
         super().__init__()
         # The region's own index (e.g. 'dep_ls_geomad'), in any bucket.
-        owner = owner_for_region(region)
-        key = get_stac_geoparquet_key(geomad_bucket, owner, sensor, GEOMAD_DATASET_ID, geomad_version)
+        key = get_stac_geoparquet_key(geomad_bucket, region, sensor, GEOMAD_DATASET_ID, geomad_version)
         self._url = get_stac_geoparquet_url(geomad_bucket, key)
         grid = get_gridspec(region)
         padded_geobox = grid.tile_geobox(tile_id_tuple).pad(FOCAL_PAD)
@@ -100,7 +101,11 @@ class GeomadSearcher(Searcher):
         # Same ID construction as the GeoMAD writer (itempath.basename), without its bucket region lookup.
         ids = {
             (tile, str(y)): GenericItemPath(
-                sensor=sensor, dataset_id=GEOMAD_DATASET_ID, version=geomad_version, time=str(y), prefix=owner
+                sensor=sensor,
+                dataset_id=GEOMAD_DATASET_ID,
+                version=geomad_version,
+                time=str(y),
+                prefix=REGION_PREFIXES[region],
             ).basename(tile)
             for tile in tiles
             for y in years
@@ -426,9 +431,9 @@ def _add_lulc_stac_metadata(item: Item, model_path: str, nodata_value: int) -> N
             asset.title = f"Probability of {classes_flipped[int(name.removeprefix('probability_'))]} (%)"
 
 
+# Models are at the root of the Source.Coop LULC product, for both regions (written by notebooks/1_Train_Model.ipynb).
 DEFAULT_MODEL_PATH = (
-    "https://dep-public-staging.s3.us-west-2.amazonaws.com/"
-    "dep_ls_lulc/models/0-1-1/2020/lulc_random_forest_model_2020.joblib"
+    f"{SOURCE_COOP_URL}/{SOURCE_COOP_PREFIX_LULC}/models/{MODEL_VERSION}/lulc_random_forest_model.joblib"
 )
 
 
@@ -537,14 +542,12 @@ def run_classify_task(
         public_url = f"{public_url}/{SOURCE_COOP_PREFIX_LULC}"
     collection_url_root = collection_url_root or f"{public_url}/collections"
 
-    owner = owner_for_region(region)
-
     components = build_pipeline_components(
         tile_id_tuple,
         year,
         version,
         output_bucket,
-        owner,  # LULC output is written under the region's owner prefix (e.g. 'dep_ls_lulc').
+        region,  # LULC output is written under the region's prefix (e.g. 'dep_ls_lulc').
         LULC_DATASET_ID,
         SOURCE_COOP_PREFIX_LULC if _is_source_coop else None,
         overwrite,

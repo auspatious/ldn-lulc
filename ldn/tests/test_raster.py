@@ -597,7 +597,7 @@ _RASTER_MOD = "ldn.raster"
 TILE = (66, 22)
 YEAR = "2025"
 VERSION = "test"
-OWNER = "dep"
+REGION = "pacific"
 
 
 @pytest.fixture(autouse=False)
@@ -616,7 +616,7 @@ def test_build_pipeline_components_uses_public_url_base_for_full_path_prefix(moc
             YEAR,
             VERSION,
             "dep-public-staging",
-            OWNER,
+            REGION,
             "geomad",
             None,
             overwrite=True,
@@ -644,7 +644,7 @@ def test_build_pipeline_components_itempath_key_prefix(mock_aws, bucket, source_
         YEAR,
         VERSION,
         bucket,
-        OWNER,
+        REGION,
         "geomad",
         source_coop_prefix,
         overwrite=True,
@@ -665,7 +665,7 @@ def test_build_pipeline_components_returns_none_when_exists(mock_aws):
             YEAR,
             VERSION,
             "dep-public-staging",
-            OWNER,
+            REGION,
             "geomad",
             None,
             overwrite=False,
@@ -684,7 +684,7 @@ def test_build_pipeline_components_proceeds_when_exists_and_overwrite(mock_aws):
             YEAR,
             VERSION,
             "dep-public-staging",
-            OWNER,
+            REGION,
             "geomad",
             None,
             overwrite=True,

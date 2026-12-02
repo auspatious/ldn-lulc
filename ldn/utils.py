@@ -100,8 +100,9 @@ TRAINING_DATA_VERSION = "0-2-1"
 # can have more features than the model uses (since issue #164).
 TEST_DATA_VERSION = "0-0-3"
 
-PACIFIC_OWNER = "dep"
-NON_PACIFIC_OWNER = "ci"
+# Each region's items, indexes and collections are under its own prefix (e.g. 'dep_ls_geomad'), in every bucket. The
+# two regions' grids have tiles with the same x/y, so this keeps their item IDs and keys apart.
+REGION_PREFIXES = {"pacific": "dep", "non-pacific": "ci"}
 
 SENSOR = "ls"
 GEOMAD_DATASET_ID = "geomad"
@@ -150,23 +151,14 @@ def is_bucket_source_coop(bucket: str) -> bool:
     return bucket.endswith("source.coop")
 
 
-def owner_for_region(region: Literal["pacific", "non-pacific"]) -> str:
-    """Return the owner prefix of a region: 'dep' for the Pacific, 'ci' otherwise.
-
-    Each region's items, indexes and collections are under its owner's prefix (e.g. 'dep_ls_geomad'), in every bucket.
-    The two regions' grids have tiles with the same x/y, so this keeps their item IDs and keys apart.
-    """
-    return PACIFIC_OWNER if region == "pacific" else NON_PACIFIC_OWNER
-
-
-def dataset_prefix(owner: str, sensor: str, dataset_id: str) -> str:
-    """Build the dataset prefix from owner, sensor and dataset_id, e.g. 'dep_ls_geomad' or 'ci_ls_lulc'."""
-    return f"{owner}_{sensor}_{dataset_id}"
+def dataset_prefix(region: Literal["pacific", "non-pacific"], sensor: str, dataset_id: str) -> str:
+    """Build a region's dataset prefix, e.g. 'dep_ls_geomad' (Pacific) or 'ci_ls_lulc' (non-Pacific)."""
+    return f"{REGION_PREFIXES[region]}_{sensor}_{dataset_id}"
 
 
 def get_stac_geoparquet_key(
     bucket: str,
-    owner: str,
+    region: Literal["pacific", "non-pacific"],
     sensor: str,
     dataset: Literal["geomad", "lulc"],
     version: str,
@@ -175,7 +167,7 @@ def get_stac_geoparquet_key(
 
     Args:
         bucket: The S3 bucket name.
-        owner: The owner prefix (e.g. 'dep' or 'ci').
+        region: The region, 'pacific' or 'non-pacific'.
         sensor: Sensor identifier (e.g. 'ls').
         dataset: The dataset type (e.g. 'geomad' or 'lulc').
         version: Version string.
@@ -184,7 +176,7 @@ def get_stac_geoparquet_key(
         S3 key string e.g. 'dep_ls_geomad/0-3-0/dep_ls_geomad.parquet',
         or 'auspatious/geomad-sids/dep_ls_geomad/0-3-0/dep_ls_geomad.parquet' on Source.Coop.
     """
-    return f"{build_prefix(bucket, owner, sensor, dataset, version)}/{dataset_prefix(owner, sensor, dataset)}.parquet"
+    return f"{build_prefix(bucket, region, sensor, dataset, version)}/{dataset_prefix(region, sensor, dataset)}.parquet"
 
 
 def get_stac_geoparquet_url(bucket: str, key: str) -> str:
@@ -307,25 +299,33 @@ def load_stac_geoparquet_features(bucket: str, prefix: str) -> ItemCollection:
     return ItemCollection(features)
 
 
-def product_prefix(bucket: str, owner: str, sensor: str, dataset: Literal["geomad", "lulc"]) -> str:
+def product_prefix(
+    bucket: str, region: Literal["pacific", "non-pacific"], sensor: str, dataset: Literal["geomad", "lulc"]
+) -> str:
     """S3 key prefix of a product (no bucket, version or filename).
 
     e.g. dep_ls_geomad
          auspatious/geomad-sids/dep_ls_geomad   (Source.Coop)
     """
-    prefix = dataset_prefix(owner, sensor, dataset)
+    prefix = dataset_prefix(region, sensor, dataset)
     if is_bucket_source_coop(bucket):
         prefix = f"{source_coop_prefix(dataset)}/{prefix}"
     return prefix
 
 
-def build_prefix(bucket: str, owner: str, sensor: str, dataset: Literal["geomad", "lulc"], version: str) -> str:
+def build_prefix(
+    bucket: str,
+    region: Literal["pacific", "non-pacific"],
+    sensor: str,
+    dataset: Literal["geomad", "lulc"],
+    version: str,
+) -> str:
     """S3 key prefix of a product's version (no bucket, no filename).
 
     e.g. dep_ls_geomad/0-3-0
          auspatious/geomad-sids/dep_ls_geomad/0-3-0   (Source.Coop)
     """
-    return f"{product_prefix(bucket, owner, sensor, dataset)}/{version}"
+    return f"{product_prefix(bucket, region, sensor, dataset)}/{version}"
 
 
 # project the current land cover classes to UNCCD, based on the given mapping directory

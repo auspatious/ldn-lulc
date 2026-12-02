@@ -106,7 +106,8 @@ collection-geomad-test-dep-staging:
 # Geomad version: 0-2-1 in DEP staging and Source.Coop. 0-3-0 in DEP public.
 # TODO: read from prod because it is more up-to-date than staging, should we use prod?
 # Or read from and write to the same env?
-# Training and test samples for a list of tiles (both regions). Each region is written under its owner, e.g. ci_ls_lulc.
+# Training and test samples for a list of tiles (both regions), written to the root of the Source.Coop LULC product.
+# Only use the Source.Coop bucket for them. Needs AWS credentials that can write to Source.Coop.
 # Pacific GeoMAD is read from DEP staging (dep_ls_geomad). Non-Pacific GeoMAD is read from Source.Coop (ci_ls_geomad).
 # Usage: $(call generate_samples,<tiles>,<train|test>,<year>)
 define generate_samples
@@ -128,7 +129,7 @@ define generate_samples
 			--country-code "$$country_code" \
 			--geomad-version 0-2-1 \
 			$$geomad_args \
-			--output-bucket $(DEP_STAGING_BUCKET) \
+			--output-bucket $(SOURCE_COOP_BUCKET) \
 			--split $(2) \
 			--no-overwrite; \
 	done;
@@ -146,7 +147,7 @@ training-data-generate-years:
 
 #### Make the model using ldn-lulc/notebooks/1_Train_Model.ipynb
 
-# Frozen held-out test set. Never train on this. Written to each region's {owner}_ls_lulc/test_data/.
+# Frozen held-out test set. Never train on this. Written to test_data/ at the root of the Source.Coop LULC product.
 test-data-generate:
 	$(call generate_samples,$(TEST_TILES),test,2020)
 

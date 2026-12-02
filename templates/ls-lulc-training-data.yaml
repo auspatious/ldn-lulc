@@ -43,7 +43,9 @@ spec:
       - name: geomad-version
         value: "0-2-1"
       - name: output-bucket
-        value: "dep-public-staging" # DEP Staging
+        # Only use Source.Coop: training and test data are for the model of both regions, so they go at the root of the
+        # Source.Coop LULC product.
+        value: "us-west-2.opendata.source.coop"
       - name: overwrite
         value: "--no-overwrite" # Test data can't be overwritten. Bump TEST_DATA_VERSION instead.
   templates:
@@ -132,7 +134,7 @@ spec:
             memory: 28Gi
             cpu: 2
         command: [ldn]
-        # GeoMAD for both regions from their indexes on Source.Coop. Each region is written under its owner, e.g. ci_ls_lulc.
+        # GeoMAD for both regions from their indexes on Source.Coop. Written to the root of the LULC product in the output bucket.
         args:
           - training
           - generate-training-data

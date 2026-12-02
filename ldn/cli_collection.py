@@ -27,7 +27,6 @@ from ldn.utils import (
     get_stac_geoparquet_key,
     is_bucket_source_coop,
     load_stac_geoparquet_features,
-    owner_for_region,
     product_prefix,
     source_coop_prefix,
     version_for_dataset,
@@ -161,16 +160,15 @@ def create_collection(
 ):
     """Create and write a region's STAC collection JSON for the specified dataset."""
     version = version_for_dataset(dataset, geomad_version, lulc_version)
-    owner = owner_for_region(region)
 
     public_url = url_root or get_public_url_base(bucket)
     _is_source_coop = is_bucket_source_coop(bucket)
     if _is_source_coop:
         public_url = f"{public_url}/{source_coop_prefix(dataset)}"
-    _dataset_prefix = dataset_prefix(owner, sensor, dataset)
+    _dataset_prefix = dataset_prefix(region, sensor, dataset)
     collection_url_root = f"{public_url}/collections/{_dataset_prefix}"
 
-    parquet_key = get_stac_geoparquet_key(bucket, owner, sensor, dataset, version)
+    parquet_key = get_stac_geoparquet_key(bucket, region, sensor, dataset, version)
 
     item_collection = load_stac_geoparquet_features(bucket, parquet_key)
     extent = calc_stac_extent(item_collection)
@@ -186,7 +184,7 @@ def create_collection(
 
     collection.validate()
 
-    key = f"{product_prefix(bucket, owner, sensor, dataset)}/collection.json"
+    key = f"{product_prefix(bucket, region, sensor, dataset)}/collection.json"
 
     collection_dict = collection.to_dict()
 
