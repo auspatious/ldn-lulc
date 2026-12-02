@@ -114,6 +114,7 @@ class GeomadSearcher(Searcher):
         }
         self._item_id = ids.pop((tile_id_tuple, year))
         self._other_ids = list(ids.values())
+        self._items: ItemCollection | None = None
 
     def search(self, area: GeoBox | None = None) -> ItemCollection:
         """Search for the tile's item and any other items.
@@ -124,17 +125,18 @@ class GeomadSearcher(Searcher):
 
         Returns:
             A pystac ItemCollection with the tile's item first, then the other items found. Missing ones (e.g. open
-            ocean) are skipped.
+            ocean) are skipped. It is kept, so a search before the task runs isn't repeated.
 
         Raises:
             LdnError: If the tile's item is not found.
         """
-        items = [Item.from_dict(doc) for doc in search_sync(self._url, ids=[self._item_id, *self._other_ids])]
-        tile_items = [item for item in items if item.id == self._item_id]
-        if not tile_items:
-            raise LdnError(f"GeoMAD item {self._item_id} not found")
-
-        return ItemCollection(tile_items + [item for item in items if item.id != self._item_id])
+        if self._items is None:
+            items = [Item.from_dict(doc) for doc in search_sync(self._url, ids=[self._item_id, *self._other_ids])]
+            tile_items = [item for item in items if item.id == self._item_id]
+            if not tile_items:
+                raise LdnError(f"GeoMAD item {self._item_id} not found in {self._url}")
+            self._items = ItemCollection(tile_items + [item for item in items if item.id != self._item_id])
+        return self._items
 
 
 class PaddedOdcLoader(OdcLoader):
@@ -556,10 +558,6 @@ def run_classify_task(
         return  # Skip due to no overwrite.
     itempath, stac_creator, writer = components
 
-    # After the overwrite check, so skipped tasks don't download the model.
-    logger.info("Loading model")
-    loaded_model = _load_joblib_model(model_path)
-
     searcher = GeomadSearcher(
         geomad_bucket,
         region,
@@ -569,6 +567,12 @@ def run_classify_task(
         tile_id_tuple,
         gap_fill_years,
     )
+    # Before downloading the model (~650 MB), so a missing GeoMAD index or item fails fast. The task reuses the result.
+    searcher.search()
+
+    # After the overwrite check, so skipped tasks don't download the model.
+    logger.info("Loading model")
+    loaded_model = _load_joblib_model(model_path)
 
     loader = PaddedOdcLoader(
         bands=GEOMAD_BANDS,

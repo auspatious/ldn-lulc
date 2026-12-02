@@ -59,6 +59,13 @@ class TestGeomadSearcher:
             items = searcher.search()
         assert [item.id for item in items] == [searcher._item_id, neighbour]
 
+    def test_search_is_kept(self):
+        """A search before the task runs (classify does it before downloading the model) isn't repeated."""
+        searcher = GeomadSearcher("dep-public-staging", "pacific", "ls", "0-2-1", "2020", (58, 43), 0)
+        with patch("ldn.lulc.search_sync", return_value=[self._doc(searcher._item_id)]) as search_sync:
+            assert searcher.search() is searcher.search()
+        search_sync.assert_called_once()
+
     def test_missing_tile_item_raises(self):
         searcher = GeomadSearcher("dep-public-staging", "pacific", "ls", "0-2-1", "2020", (58, 43), 0)
         with (
