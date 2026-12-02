@@ -1,6 +1,4 @@
-import boto3
 import pytest
-from moto import mock_aws
 from typer.testing import CliRunner
 
 from ldn.cli_geomad import geomad_app
@@ -19,24 +17,17 @@ BUCKET_KEYS = {
 
 
 @pytest.fixture(params=BUCKET_KEYS)
-def bucket(request, monkeypatch):
+def bucket(request, s3, create_bucket, monkeypatch):
     """Create the bucket in moto and return its name."""
-    # moto requires credential env vars to be present.
-    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
-    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
-    monkeypatch.setenv("AWS_SESSION_TOKEN", "testing")
-    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-west-2")
-    with mock_aws():
-        s3 = boto3.client("s3", region_name="us-west-2")
-        s3.create_bucket(Bucket=request.param, CreateBucketConfiguration={"LocationConstraint": "us-west-2"})
-        # cli_geomad uses moto S3 and never attempts a real SSO refresh.
-        monkeypatch.setattr("ldn.cli_geomad.s3_client", s3)
-        monkeypatch.setattr("ldn.cli_geomad.configure_s3_access_profile", lambda: None)
-        yield request.param
+    create_bucket(request.param)
+    # cli_geomad uses moto S3 and never attempts a real SSO refresh.
+    monkeypatch.setattr("ldn.cli_geomad.s3_client", s3)
+    monkeypatch.setattr("ldn.cli_geomad.configure_s3_access_profile", lambda: None)
+    return request.param
 
 
 @pytest.fixture
-def task_runs(monkeypatch):
+def task_runs(s3, monkeypatch):
     """Stub the GeoMAD task to write an empty STAC item, and return the list of item keys it wrote."""
     runs = []
     monkeypatch.setattr("ldn.cli_geomad._count_scenes", lambda **_: 25)
@@ -44,7 +35,7 @@ def task_runs(monkeypatch):
     def fake_run(self):
         """Write an empty STAC item where the real task would."""
         key = self.stac_writer._itempath.stac_path(self.id, absolute=False)
-        boto3.client("s3", region_name="us-west-2").put_object(Bucket=self.stac_writer._itempath.bucket, Key=key)
+        s3.put_object(Bucket=self.stac_writer._itempath.bucket, Key=key)
         runs.append(key)
         return [key]
 
@@ -58,11 +49,11 @@ def _run(bucket: str, *extra: str):
     return CliRunner().invoke(geomad_app, [*args, "--bucket", bucket, *extra])
 
 
-def test_geomad_run_and_skip(bucket, task_runs):
+def test_geomad_run_and_skip(bucket, s3, task_runs):
     """The first run writes the STAC item at the bucket's key, and a second run without --overwrite skips the tile."""
     result = _run(bucket, "--overwrite")
     assert result.exit_code == 0, result.output
-    keys = [o["Key"] for o in boto3.client("s3").list_objects_v2(Bucket=bucket)["Contents"]]
+    keys = [o["Key"] for o in s3.list_objects_v2(Bucket=bucket)["Contents"]]
     assert keys == [BUCKET_KEYS[bucket]]
 
     result = _run(bucket)

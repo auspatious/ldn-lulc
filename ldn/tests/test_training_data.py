@@ -78,11 +78,10 @@ class TestCciQualityFilter:
         result = _cci_quality_filter(ds)
         assert result.item()
 
-    def test_strict_fails_low_obs(self):
-        """Pixel fails strict filter with obs<3 but passes relaxed."""
+    def test_low_obs_falls_back_to_relaxed(self):
+        """When strict (obs>=3) rejects every pixel, obs>=1 is used."""
         ds = self._make_ds([1], [0], [1])
-        result = _cci_quality_filter(ds)
-        assert result.item()  # Falls back to relaxed
+        assert _cci_quality_filter(ds).item()
 
     def test_not_processed_fails(self):
         """Pixel fails when not processed."""
