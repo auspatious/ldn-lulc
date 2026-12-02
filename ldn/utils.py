@@ -175,7 +175,9 @@ def get_stac_geoparquet_key(
         S3 key string e.g. 'dep_ls_geomad/0-3-0/dep_ls_geomad.parquet',
         or 'auspatious/geomad-sids/dep_ls_geomad/0-3-0/dep_ls_geomad.parquet' on Source.Coop.
     """
-    return f"{build_prefix(bucket, region, sensor, dataset, version)}/{dataset_prefix(region, sensor, dataset)}.parquet"
+    return (
+        f"{product_prefix(bucket, region, sensor, dataset)}/{version}/{dataset_prefix(region, sensor, dataset)}.parquet"
+    )
 
 
 def get_stac_geoparquet_url(bucket: str, key: str) -> str:
@@ -321,21 +323,6 @@ def product_prefix(
     if is_bucket_source_coop(bucket):
         prefix = f"{source_coop_prefix(dataset)}/{prefix}"
     return prefix
-
-
-def build_prefix(
-    bucket: str,
-    region: Literal["pacific", "non-pacific"],
-    sensor: str,
-    dataset: Literal["geomad", "lulc"],
-    version: str,
-) -> str:
-    """S3 key prefix of a product's version (no bucket, no filename).
-
-    e.g. dep_ls_geomad/0-3-0
-         auspatious/geomad-sids/dep_ls_geomad/0-3-0   (Source.Coop)
-    """
-    return f"{product_prefix(bucket, region, sensor, dataset)}/{version}"
 
 
 # project the current land cover classes to UNCCD, based on the given mapping directory

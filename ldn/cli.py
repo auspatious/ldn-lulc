@@ -20,17 +20,17 @@ from ldn.training_data import cli_training_app
 from ldn.utils import (
     GEOMAD_VERSION,
     LULC_VERSION,
+    REGION_PREFIXES,
     SENSOR,
     SOURCE_COOP_BUCKET,
     LdnError,
-    build_prefix,
     get_public_url_base,
     get_stac_geoparquet_key,
     get_stac_geoparquet_url,
     is_bucket_source_coop,
-    REGION_PREFIXES,
     parse_tile_id,
     parse_years,
+    product_prefix,
     source_coop_prefix,
     version_for_dataset,
 )
@@ -111,7 +111,7 @@ def _find_existing_tasks(
     """
     existing_keys: set[str] = set()
     for region in {task["region"] for task in input_tasks}:
-        s3_prefix = f"{build_prefix(bucket, region, sensor, dataset_id, version)}/"
+        s3_prefix = f"{product_prefix(bucket, region, sensor, dataset_id)}/{version}/"
         logger.info(f"Finding STAC items under prefix: {s3_prefix}")
         existing_keys |= set(_find_stac_items_s3(bucket, s3_prefix))
     logger.info(
@@ -233,7 +233,7 @@ def index_to_stac_geoparquet(
         sensor: Sensor name, e.g. 'ls' for Landsat.
     """
     version = version_for_dataset(dataset, geomad_version, lulc_version)
-    prefix = f"{build_prefix(bucket, region, sensor, dataset, version)}/"
+    prefix = f"{product_prefix(bucket, region, sensor, dataset)}/{version}/"
     parquet_key = get_stac_geoparquet_key(bucket, region, sensor, dataset, version)
 
     logger.info(f"Listing STAC items under '{prefix}'")
