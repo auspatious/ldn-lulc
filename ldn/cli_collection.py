@@ -1,15 +1,20 @@
 # Based on https://github.com/digitalearthpacific/dep-stac/blob/main/dep_collections/dep_ls_geomad.py
 import json
 import logging
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 import typer
+from dep_tools.stac_geoparquet import PARQUET_MEDIA_TYPE
 from dep_tools.stac_utils import PROCESSING_SCHEMA
 from pystac import (
+    Asset,
     Collection,
     Extent,
+    Item,
     ItemAssetDefinition,
     ItemCollection,
+    Link,
     MediaType,
     SpatialExtent,
     Summaries,
@@ -17,14 +22,17 @@ from pystac import (
 )
 from pystac.extensions.classification import ClassificationExtension
 from shapely import box, unary_union
+from sklearn.ensemble import RandomForestClassifier
 
 from ldn.aws import s3_client
 from ldn.raster import MAD_BANDS, REFLECTANCE_BANDS, stac_providers, visualisation_link
 from ldn.typology import classes_flipped, stac_classes
 from ldn.utils import (
     GEOMAD_VERSION,
+    LULC_DATASET_ID,
     LULC_NODATA,
     LULC_VERSION,
+    MODEL_VERSION,
     SENSOR,
     LdnError,
     collection_id,
@@ -39,6 +47,9 @@ from ldn.utils import (
 
 collection_app = typer.Typer()
 logger = logging.getLogger(__name__)
+
+# The model's file name (with .joblib) and its STAC item ID (with the version).
+MODEL_ITEM_ID = "lulc_random_forest_model"
 
 
 def _run_create_collection(dataset: Literal["geomad", "lulc"], extent: Extent, collection_id: str) -> Collection:
@@ -135,6 +146,68 @@ def _run_create_collection(dataset: Literal["geomad", "lulc"], extent: Extent, c
     return collection
 
 
+def model_item_key(bucket: str, version: str) -> str:
+    """S3 key of a model version's STAC item, next to the model in the bucket's LULC collection folder.
+
+    e.g. auspatious/lulc-sids/ls_lulc/models/0-2-2/lulc_random_forest_model_0-2-2.stac-item.json
+    """
+    return collection_key(bucket, SENSOR, LULC_DATASET_ID, f"models/{version}/{MODEL_ITEM_ID}_{version}.stac-item.json")
+
+
+def model_stac_item(model: RandomForestClassifier, bucket: str, version: str, metrics: dict) -> Item:
+    """Build the STAC item for a LULC model version.
+
+    The hyperparameters, classes and feature importances (which list the features in the model's input order) come
+    from the model. The training and test details from the training notebook are item properties. The assets are the
+    model and the test confusion matrix, next to the item. The Machine Learning Model (MLM) extension isn't used, see
+    the README.
+
+    Args:
+        model: Fitted classifier.
+        bucket: S3 bucket the model and its STAC item are written to.
+        version: Model version, e.g. "0-2-2".
+        metrics: Training and test details, e.g. test_report. Must have training_data_years.
+
+    Returns:
+        A STAC Item.
+    """
+    # NumPy numbers (e.g. from value_counts) aren't JSON serialisable, so convert them to Python numbers.
+    metrics = json.loads(json.dumps(metrics, default=lambda x: x.item()))
+    years = metrics["training_data_years"]
+    url = f"{get_public_url_base(bucket)}/{collection_key(bucket, SENSOR, LULC_DATASET_ID, f'models/{version}')}"
+
+    item = Item(
+        id=f"{MODEL_ITEM_ID}_{version}",
+        geometry=None,
+        bbox=None,
+        datetime=None,
+        start_datetime=datetime(int(min(years)), 1, 1, tzinfo=UTC),
+        end_datetime=datetime(int(max(years)), 12, 31, tzinfo=UTC),
+        properties={
+            "title": f"LULC classification model {version}",
+            "description": "Random forest that classifies land use/land cover from annual Landsat GeoMAD, spectral "
+            "indices, Copernicus DEM terrain and focal statistics.",
+            "created": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
+            "hyperparameters": model.get_params(),
+            # Class values, in the order of the predict_proba columns.
+            "classes": model.classes_.tolist(),
+            # Features (computed by ldn.raster.make_features) in the model's input order.
+            "feature_importances": dict(zip(model.feature_names_in_, model.feature_importances_.tolist(), strict=True)),
+            **metrics,
+        },
+        assets={
+            "model": Asset(
+                f"{url}/{MODEL_ITEM_ID}.joblib", "Model (joblib)", None, "application/octet-stream", ["data"]
+            ),
+            "confusion_matrix": Asset(
+                f"{url}/confusion_matrix.png", "Test confusion matrix", None, MediaType.PNG, ["metadata"]
+            ),
+        },
+    )
+    item.set_self_href(f"{get_public_url_base(bucket)}/{model_item_key(bucket, version)}")
+    return item
+
+
 def calc_stac_extent(item_collection: ItemCollection) -> Extent:
     """Calculate spatial and temporal extents for the collection."""
     all_boxes = [box(*item.bbox) for item in item_collection if item.bbox is not None]
@@ -169,9 +242,12 @@ def create_collection(
     lulc_version: Annotated[
         str, typer.Option(help="Version of the LULC data to use for calculating extents, e.g. '0-0-1'.")
     ] = LULC_VERSION,
+    model_version: Annotated[
+        str, typer.Option(help="Version of the model the LULC data was classified with, linked from the collection.")
+    ] = MODEL_VERSION,
 ):
     """Create and write the Source.Coop STAC collection JSON for a dataset (e.g. 'ls_geomad', for both regions), next
-    to its STAC-Geoparquet index.
+    to its STAC-Geoparquet index. It links to that version's index, and for LULC to the model's STAC item.
 
     Collections in DEP's buckets are managed by dep-stac (https://github.com/digitalearthpacific/dep-stac).
     """
@@ -194,6 +270,23 @@ def create_collection(
     collection.remove_links("self")
     collection.set_self_href(collection_url(bucket, sensor, dataset, None))
     collection.add_link(visualisation_link())
+    collection.add_link(
+        Link(
+            rel="items",
+            target=f"{get_public_url_base(bucket)}/{parquet_key}",
+            media_type=PARQUET_MEDIA_TYPE,
+            title=f"STAC-Geoparquet item index ({version})",
+        )
+    )
+    if dataset == "lulc":
+        collection.add_link(
+            Link(
+                rel="derived_from",
+                target=f"{get_public_url_base(bucket)}/{model_item_key(bucket, model_version)}",
+                media_type=MediaType.JSON,
+                title=f"LULC classification model {model_version}",
+            )
+        )
 
     collection.validate()
 
