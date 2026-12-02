@@ -48,12 +48,11 @@ from ldn.utils import (
     TRAINING_DATA_VERSION,
     WGS84,
     LdnError,
-    dataset_prefix,
     get_analysis_epsg,
     get_public_url_base,
-    is_bucket_source_coop,
     owner_for_region,
     parse_tile_id,
+    product_prefix,
     standardise_class,
 )
 
@@ -651,8 +650,6 @@ def make_training_data(
     geomad_bucket: str,
     output_bucket: str,
     country_of_interest: dict[str, str],
-    product_owner_geomad: str | None,
-    single_region_geomad: bool,
     file_prefix: str,
     output_key: str,
     n: int,
@@ -677,8 +674,6 @@ def make_training_data(
         country_of_interest: Dict mapping country name to ISO3 code.
             If None, uses all countries in the tile.
         n: Number of sample points shared between classes by area, before CLASS_SAMPLE_N_RANGE clips each class.
-        product_owner_geomad: Optional owner override for the GeoMAD data (e.g. "dep" or "ci").
-        single_region_geomad: If True, search the owner's single region GeoMAD index, otherwise the many-region index.
         file_prefix: Local path prefix for the output files, relative to ldn/.
         output_key: S3 key for the output CSV.
         seed: Random seed for reproducible sampling. None for non-reproducible sampling.
@@ -720,8 +715,6 @@ def make_training_data(
         year,
         region=region,
         country_wgs84_buffered=country_wgs84_buffered,
-        product_owner=product_owner_geomad,
-        single_region=single_region_geomad,
         bucket=geomad_bucket,
         geomad_version=geomad_version,
         sensor=sensor,
@@ -784,22 +777,6 @@ def generate_training_data(
         2100, help="Sample points shared between classes by area, before CLASS_SAMPLE_N_RANGE clips each class"
     ),
     overwrite: bool = typer.Option(False, help="Whether to overwrite existing data in S3"),
-    product_owner_geomad: str | None = typer.Option(
-        None, help="Override the region's default owner prefix (e.g. 'dep') for the GeoMAD data"
-    ),
-    product_owner_output: str | None = typer.Option(
-        None, help="Override the region's default owner prefix (e.g. 'dep') for the output data"
-    ),
-    single_region_geomad: bool = typer.Option(
-        ...,
-        help="Whether to use the single region prefix (e.g. 'dep_ls_geomad') "
-        "or the generic prefix (e.g. 'ls_geomad') when accessing GeoMAD data.",
-    ),
-    single_region_output: bool = typer.Option(
-        ...,
-        help="Whether to use the single region prefix (e.g. 'dep_ls_lulc') "
-        "or the generic prefix (e.g. 'ls_lulc') when writing output training data.",
-    ),
     sensor: str = typer.Option(help="Sensor name (e.g. 'ls')", default=SENSOR),
     split: Literal["train", "test"] = typer.Option(
         "train", help="'test' makes the frozen held-out test set (TEST_TILES) instead of training data"
@@ -816,7 +793,6 @@ def generate_training_data(
     logger.info(
         f"Creating {split} data for tile {tile_id}, year {year}, region {region}, geomad_bucket "
         f"{geomad_bucket}, output_bucket {output_bucket}, country {country_of_interest}, n={n}, overwrite={overwrite}, "
-        f"product_owner_geomad={product_owner_geomad}, product_owner_output={product_owner_output}, "
         f"training_data_version={training_data_version}, test_data_version={TEST_DATA_VERSION}, "
         f"geomad_version={geomad_version}, sensor={sensor}"
     )
@@ -848,13 +824,9 @@ def generate_training_data(
     # Zero padded indexes
     tile_prefix = f"{data_dir}/{data_version}/{region}/{tile_id_x:03d}/{tile_id_y:03d}"
     file_prefix = f"{tile_prefix}/{year}/samples"
-    # Training data shouldn't be written to source.coop, but supported just in case.
-    _is_bucket_source_coop = is_bucket_source_coop(output_bucket)
-    if _is_bucket_source_coop:
-        raise NotImplementedError("Writing training data to Source.Coop is not supported.")
-        # file_prefix = f"{SOURCE_COOP_PREFIX_LULC}/{file_prefix}"
-    output_owner = owner_for_region(region, product_owner_output) if single_region_output else None
-    output_prefix = dataset_prefix(output_owner, sensor, LULC_DATASET_ID)
+    # Under the region's owner prefix, like the other products (e.g. 'ci_ls_lulc', or on Source.Coop
+    # 'auspatious/lulc-sids/ci_ls_lulc').
+    output_prefix = product_prefix(output_bucket, owner_for_region(region), sensor, LULC_DATASET_ID)
     output_key = f"{output_prefix}/{file_prefix}.csv"
 
     if not overwrite:
@@ -881,8 +853,6 @@ def generate_training_data(
         geomad_bucket,
         output_bucket,
         country_of_interest,
-        product_owner_geomad,
-        single_region_geomad,
         file_prefix,
         output_key,
         n,
@@ -896,8 +866,6 @@ def search_and_load_geomad_indices_dem(
     year: str,
     region: Literal["pacific", "non-pacific"],
     country_wgs84_buffered: gpd.GeoDataFrame,
-    product_owner: str | None,
-    single_region: bool,
     bucket: str,
     geomad_version: str,
     sensor: str,
@@ -910,8 +878,6 @@ def search_and_load_geomad_indices_dem(
         year: Year string for the GeoMAD item search (e.g. "2020").
         region: Grid region, either "pacific" or "non-pacific".
         country_wgs84_buffered: Buffered country geometry in WGS84, used for the final clip.
-        product_owner: Optional owner override (e.g. "dep" or "ci").
-        single_region: If True, search the owner's single region GeoMAD index, otherwise the many-region index.
         bucket: S3 bucket name where the GeoMAD data is stored.
         geomad_version: GeoMAD version string (e.g. "0-3-0").
 
@@ -927,9 +893,7 @@ def search_and_load_geomad_indices_dem(
 
     # The tile's item (raises if missing) and any neighbouring items to fill the focal statistics padding.
     # Gap fill years is disabled (set to 0) so only this year's data is considered for training data.
-    geomad_items = GeomadSearcher(
-        bucket, region, product_owner, single_region, sensor, geomad_version, year, parse_tile_id(tile_id), 0
-    ).search()
+    geomad_items = GeomadSearcher(bucket, region, sensor, geomad_version, year, parse_tile_id(tile_id), 0).search()
     logger.info(f"Found GeoMAD item {geomad_items[0].id} and {len(geomad_items) - 1} neighbours for year {year}")
 
     bands = [b for b in geomad_items[0].assets if b != "count"]

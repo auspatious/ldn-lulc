@@ -88,8 +88,7 @@ index-geomad-test-dep-staging:
 	ldn index-to-stac-geoparquet \
 	--dataset geomad \
 	--geomad-version 0-3-1-test \
-	--single-region \
-	--product-owner dep \
+	--region pacific \
 	--bucket $(DEP_STAGING_BUCKET);
 
 # TODO: Collections in this repo are just for Source.Coop. DEP collections are controlled by dep-stac.
@@ -98,8 +97,7 @@ collection-geomad-test-dep-staging:
 	--dataset geomad \
 	--geomad-version 0-3-1-test \
 	--url-root="https://stac.staging.digitalearthpacific.io" \
-	--single-region \
-	--product-owner dep \
+	--region pacific \
 	--bucket $(DEP_STAGING_BUCKET) \
 	--has-stac-api;
 
@@ -108,8 +106,8 @@ collection-geomad-test-dep-staging:
 # Geomad version: 0-2-1 in DEP staging and Source.Coop. 0-3-0 in DEP public.
 # TODO: read from prod because it is more up-to-date than staging, should we use prod?
 # Or read from and write to the same env?
-# Training and test samples for a list of tiles (both regions). Both regions are written under dep_ls_lulc.
-# Pacific GeoMAD is read from dep_ls_geomad. Non-Pacific GeoMAD is read from the many-region index on Source.Coop.
+# Training and test samples for a list of tiles (both regions). Each region is written under its owner, e.g. ci_ls_lulc.
+# Pacific GeoMAD is read from DEP staging (dep_ls_geomad). Non-Pacific GeoMAD is read from Source.Coop (ci_ls_geomad).
 # Usage: $(call generate_samples,<tiles>,<train|test>,<year>)
 define generate_samples
 	for site in $(1); do \
@@ -118,9 +116,9 @@ define generate_samples
 		country_name=$$(echo $$site | cut -d: -f3 | tr '_' ' '); \
 		country_code=$$(echo $$site | cut -d: -f4); \
 		if [ "$$region" = pacific ]; then \
-			geomad_args="--geomad-bucket $(DEP_STAGING_BUCKET) --single-region-geomad --product-owner-geomad dep"; \
+			geomad_args="--geomad-bucket $(DEP_STAGING_BUCKET)"; \
 		else \
-			geomad_args="--geomad-bucket $(SOURCE_COOP_BUCKET) --no-single-region-geomad"; \
+			geomad_args="--geomad-bucket $(SOURCE_COOP_BUCKET)"; \
 		fi; \
 		ldn training generate-training-data \
 			--tile-id $$tile_id \
@@ -131,8 +129,6 @@ define generate_samples
 			--geomad-version 0-2-1 \
 			$$geomad_args \
 			--output-bucket $(DEP_STAGING_BUCKET) \
-			--single-region-output \
-			--product-owner-output dep \
 			--split $(2) \
 			--no-overwrite; \
 	done;
@@ -150,7 +146,7 @@ training-data-generate-years:
 
 #### Make the model using ldn-lulc/notebooks/1_Train_Model.ipynb
 
-# Frozen held-out test set. Never train on this. Written to dep_ls_lulc/test_data/.
+# Frozen held-out test set. Never train on this. Written to each region's {owner}_ls_lulc/test_data/.
 test-data-generate:
 	$(call generate_samples,$(TEST_TILES),test,2020)
 
@@ -173,17 +169,17 @@ print-tasks-lulc-2000-non-pacific:
 # Classify
 
 # Classify all test tiles for 2020, the year of the test labels (score with notebooks/LULC_Testing/LULC_Test.ipynb).
-# Pacific GeoMAD is read from dep_ls_geomad and written to dep_ls_lulc. Non-Pacific GeoMAD is read from the
-# many-region index on Source.Coop and written to ci_ls_lulc.
+# Pacific GeoMAD is read from DEP staging (dep_ls_geomad) and written to dep_ls_lulc. Non-Pacific GeoMAD is read from
+# Source.Coop (ci_ls_geomad) and written to ci_ls_lulc.
 # Use local model to avoid 650 MB download from S3 per tile
 lulc-predict-test:
 	for site in $(TEST_TILES); do \
 		tile_id=$$(echo $$site | cut -d: -f1); \
 		region=$$(echo $$site | cut -d: -f2); \
 		if [ "$$region" = pacific ]; then \
-			geomad_args="--geomad-bucket $(DEP_STAGING_BUCKET) --product-owner dep --single-region-geomad"; \
+			geomad_args="--geomad-bucket $(DEP_STAGING_BUCKET)"; \
 		else \
-			geomad_args="--geomad-bucket $(SOURCE_COOP_BUCKET) --product-owner ci --no-single-region-geomad"; \
+			geomad_args="--geomad-bucket $(SOURCE_COOP_BUCKET)"; \
 		fi; \
 		for year in 2020; do \
 			ldn lulc run \
@@ -204,15 +200,13 @@ index-lulc-test-dep-staging:
 	ldn index-to-stac-geoparquet \
 	--dataset lulc \
 	--lulc-version 0-2-2 \
-	--single-region \
-	--product-owner dep \
+	--region pacific \
 	--bucket $(DEP_STAGING_BUCKET);
 index-lulc-test-dep-staging-ci:
 	ldn index-to-stac-geoparquet \
 	--dataset lulc \
 	--lulc-version 0-2-2 \
-	--single-region \
-	--product-owner ci \
+	--region non-pacific \
 	--bucket $(DEP_STAGING_BUCKET);
 
 # Visualisation app.

@@ -55,9 +55,6 @@ spec:
         value: "https://stac.staging.digitalearthpacific.io/collections" # DEP Staging
         # value: "https://stac.digitalearthpacific.org/collections" # DEP Prod
         # value: "" # For Source Coop, leave empty so collection-url-root defaults. "None" would be used as the URL.
-      - name: single-region-geomad
-        # value: "--single-region-geomad" # DEP: GeoMAD from the dep_ls_geomad index (e.g. dep-public-staging)
-        value: "--no-single-region-geomad" # Source.Coop: GeoMAD from the 2-region ls_geomad index on Source.Coop
       - name: overwrite
         value: "--no-overwrite"
       - name: decimated
@@ -167,7 +164,6 @@ spec:
           - "{{ workflow.parameters.geomad-bucket }}"
           - --output-bucket
           - "{{ workflow.parameters.output-bucket }}"
-          - "{{ workflow.parameters.single-region-geomad }}"
           - --collection-url-root
           - "{{ workflow.parameters.collection-url-root }}"
           - --memory-limit

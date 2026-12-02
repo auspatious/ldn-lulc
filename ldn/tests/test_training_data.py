@@ -14,6 +14,7 @@ from ldn.training_data import (
     extract_geomad_dem_indices_values,
     filter_outliers,
     find_agreement,
+    generate_training_data,
     lulc_products_for_year,
     remove_nan_samples,
 )
@@ -349,3 +350,52 @@ class TestRandomSampling:
         samples = random_sampling(self._da(values), n=100, class_n_range={2: (500, 1000)}, seed=0)
         assert set(samples[CLASS_ATTR]) == {2}
         assert len(samples) == 50
+
+
+class TestTrainingDataKey:
+    @pytest.mark.parametrize(
+        "bucket,tile_id,region,key",
+        [
+            (
+                "dep-public-staging",
+                "013_050",
+                "pacific",
+                "dep_ls_lulc/training_data/0-0-1/pacific/013/050/2020/samples.csv",
+            ),
+            (
+                "us-west-2.opendata.source.coop",
+                "013_050",
+                "pacific",
+                "auspatious/lulc-sids/dep_ls_lulc/training_data/0-0-1/pacific/013/050/2020/samples.csv",
+            ),
+            (
+                "dep-public-staging",
+                "119_126",
+                "non-pacific",
+                "ci_ls_lulc/training_data/0-0-1/non-pacific/119/126/2020/samples.csv",
+            ),
+        ],
+    )
+    def test_written_under_the_regions_owner(self, monkeypatch, bucket, tile_id, region, key):
+        """Training data is under the region's owner prefix, like the other products, in DEP and Source.Coop."""
+        monkeypatch.setattr("ldn.training_data.object_exists", lambda bucket, key: False)
+        keys = []
+        monkeypatch.setattr("ldn.training_data.make_training_data", lambda *args: keys.append(args[8]))
+
+        generate_training_data(
+            tile_id=tile_id,
+            year="2020",
+            region=region,
+            training_data_version="0-0-1",
+            geomad_version="0-2-1",
+            geomad_bucket=bucket,
+            output_bucket=bucket,
+            country_name="Fiji",
+            country_code="FJI",
+            n=10,
+            overwrite=False,
+            sensor="ls",
+            split="train",
+        )
+
+        assert keys == [key]

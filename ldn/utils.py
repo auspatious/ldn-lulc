@@ -150,60 +150,41 @@ def is_bucket_source_coop(bucket: str) -> bool:
     return bucket.endswith("source.coop")
 
 
-def owner_for_region(
-    region: Literal["pacific", "non-pacific"],
-    product_owner: str | None = None,
-) -> str:
-    """Return the short owner prefix for a given region (e.g. 'dep' or 'ci').
+def owner_for_region(region: Literal["pacific", "non-pacific"]) -> str:
+    """Return the owner prefix of a region: 'dep' for the Pacific, 'ci' otherwise.
 
-    If product_owner is set, it overrides the region-based lookup.
+    Each region's items, indexes and collections are under its owner's prefix (e.g. 'dep_ls_geomad'), in every bucket.
+    The two regions' grids have tiles with the same x/y, so this keeps their item IDs and keys apart.
     """
-    if product_owner is not None:
-        return product_owner
     return PACIFIC_OWNER if region == "pacific" else NON_PACIFIC_OWNER
 
 
-def dataset_prefix(owner: str | None, sensor: str, dataset_id: str) -> str:
-    """Build the full dataset prefix from owner, sensor, and dataset_id (owner optional).
-
-    Args:
-        owner: Short owner prefix (e.g. "dep" or "ci").
-        sensor: Sensor identifier (e.g. "ls").
-        dataset_id: Dataset identifier (e.g. "geomad" or "lulc").
-
-    Returns:
-        Full prefix like "dep_ls_geomad" or "ci_ls_lulc" or "ls_geomad" if owner is None.
-    """
-    if owner:
-        return f"{owner}_{sensor}_{dataset_id}"
-    else:
-        return f"{sensor}_{dataset_id}"
+def dataset_prefix(owner: str, sensor: str, dataset_id: str) -> str:
+    """Build the dataset prefix from owner, sensor and dataset_id, e.g. 'dep_ls_geomad' or 'ci_ls_lulc'."""
+    return f"{owner}_{sensor}_{dataset_id}"
 
 
 def get_stac_geoparquet_key(
     bucket: str,
-    product_owner: str | None,
+    owner: str,
     sensor: str,
     dataset: Literal["geomad", "lulc"],
     version: str,
 ) -> str:
-    """Return the S3 key for the STAC-Geoparquet file (no bucket etc.).
+    """Return the S3 key for a version's STAC-Geoparquet index (no bucket).
 
     Args:
         bucket: The S3 bucket name.
-        product_owner: The product owner prefix (e.g. 'dep' or 'ci').
+        owner: The owner prefix (e.g. 'dep' or 'ci').
         sensor: Sensor identifier (e.g. 'ls').
         dataset: The dataset type (e.g. 'geomad' or 'lulc').
         version: Version string.
 
     Returns:
-        S3 key string e.g. 'auspatious/geomad-sids/ls_geomad/0-3-0/ls_geomad.parquet'
-        or 'ls_geomad/0-3-0/ls_geomad.parquet' for a standard bucket.
+        S3 key string e.g. 'dep_ls_geomad/0-3-0/dep_ls_geomad.parquet',
+        or 'auspatious/geomad-sids/dep_ls_geomad/0-3-0/dep_ls_geomad.parquet' on Source.Coop.
     """
-    filename = dataset_prefix(product_owner, sensor, dataset) + ".parquet"
-    prefix_with_sc = build_prefix(bucket, product_owner, sensor, dataset, version)
-
-    return f"{prefix_with_sc}/{filename}"
+    return f"{build_prefix(bucket, owner, sensor, dataset, version)}/{dataset_prefix(owner, sensor, dataset)}.parquet"
 
 
 def get_stac_geoparquet_url(bucket: str, key: str) -> str:
@@ -214,10 +195,8 @@ def get_stac_geoparquet_url(bucket: str, key: str) -> str:
         key: The S3 key for the STAC-Geoparquet file.
 
     Returns:
-        Path style URL to the STAC-Geoparquet file. e.g. https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop/auspatious/geomad-sids/ls_geomad/0-3-0/ls_geomad.parquet
+        Path style URL to the STAC-Geoparquet file. e.g. https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop/auspatious/geomad-sids/dep_ls_geomad/0-3-0/dep_ls_geomad.parquet
     """
-    # https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop/auspatious/geomad-sids/ls_geomad/0-3-0/ls_geomad.parquet
-    # https://s3.us-west-2.amazonaws.com/data.ldn.auspatious.com/ls_geomad/test-integration/ls_geomad.parquet
     return f"{get_pathstyle_url_base(bucket)}/{key}"
 
 
@@ -313,7 +292,7 @@ def load_stac_geoparquet_features(bucket: str, prefix: str) -> ItemCollection:
     Args:
         bucket: The S3 bucket name or custom domain.
         prefix: The prefix to the STAC-Geoparquet file e.g. 'dep_ls_geomad/0-3-0/dep_ls_geomad.parquet'
-        or 'auspatious/geomad-sids/ls_geomad/0-3-0/ls_geomad.parquet'.
+        or 'auspatious/geomad-sids/dep_ls_geomad/0-3-0/dep_ls_geomad.parquet'.
 
     Returns:
         ItemCollection of STAC items.
@@ -328,18 +307,25 @@ def load_stac_geoparquet_features(bucket: str, prefix: str) -> ItemCollection:
     return ItemCollection(features)
 
 
-def build_prefix(
-    bucket: str, product_owner: str | None, sensor: str, dataset: Literal["geomad", "lulc"], version: str
-) -> str:
-    """S3 key prefix (no bucket, no filename).
+def product_prefix(bucket: str, owner: str, sensor: str, dataset: Literal["geomad", "lulc"]) -> str:
+    """S3 key prefix of a product (no bucket, version or filename).
 
-    e.g. dep_ls_geomad/0-3-0
-         auspatious/geomad-sids/ls_geomad/0-3-0   (Source.Coop)
+    e.g. dep_ls_geomad
+         auspatious/geomad-sids/dep_ls_geomad   (Source.Coop)
     """
-    prefix = f"{dataset_prefix(product_owner, sensor, dataset)}/{version}"
+    prefix = dataset_prefix(owner, sensor, dataset)
     if is_bucket_source_coop(bucket):
         prefix = f"{source_coop_prefix(dataset)}/{prefix}"
     return prefix
+
+
+def build_prefix(bucket: str, owner: str, sensor: str, dataset: Literal["geomad", "lulc"], version: str) -> str:
+    """S3 key prefix of a product's version (no bucket, no filename).
+
+    e.g. dep_ls_geomad/0-3-0
+         auspatious/geomad-sids/dep_ls_geomad/0-3-0   (Source.Coop)
+    """
+    return f"{product_prefix(bucket, owner, sensor, dataset)}/{version}"
 
 
 # project the current land cover classes to UNCCD, based on the given mapping directory

@@ -31,15 +31,6 @@ class TestOwnerForRegion:
     def test_non_pacific_default(self):
         assert owner_for_region("non-pacific") == NON_PACIFIC_OWNER
 
-    def test_product_owner_overrides_pacific(self):
-        assert owner_for_region("pacific", product_owner="custom") == "custom"
-
-    def test_product_owner_overrides_non_pacific(self):
-        assert owner_for_region("non-pacific", product_owner="custom") == "custom"
-
-    def test_product_owner_none_uses_region(self):
-        assert owner_for_region("pacific", product_owner=None) == PACIFIC_OWNER
-
 
 class TestDatasetPrefix:
     def test_geomad(self):
@@ -67,22 +58,23 @@ class TestGetGeomadStacGeoparquetUrl:
             (
                 "us-west-2.opendata.source.coop",
                 f"https://s3.{MOCK_REGION}.amazonaws.com/us-west-2.opendata.source.coop/"
-                f"{SOURCE_COOP_PREFIX_GEOMAD}/ls_geomad/{MOCK_VERSION}/ls_geomad.parquet",
+                f"{SOURCE_COOP_PREFIX_GEOMAD}/dep_ls_geomad/{MOCK_VERSION}/dep_ls_geomad.parquet",
             ),
             (
                 "data.ldn.auspatious.com",
-                f"https://s3.{MOCK_REGION}.amazonaws.com/data.ldn.auspatious.com/ls_geomad/{MOCK_VERSION}/ls_geomad.parquet",
+                f"https://s3.{MOCK_REGION}.amazonaws.com/data.ldn.auspatious.com/dep_ls_geomad/{MOCK_VERSION}/"
+                "dep_ls_geomad.parquet",
             ),
             (
                 "dep-public-staging",
-                f"https://s3.{MOCK_REGION}.amazonaws.com/dep-public-staging/ls_geomad/{MOCK_VERSION}/ls_geomad.parquet",
+                f"https://s3.{MOCK_REGION}.amazonaws.com/dep-public-staging/dep_ls_geomad/{MOCK_VERSION}/dep_ls_geomad.parquet",
             ),
         ],
     )
     def test_bucket_styles(self, bucket, expected):
         key = get_stac_geoparquet_key(
             bucket=bucket,
-            product_owner=None,
+            owner="dep",
             sensor="ls",
             dataset="geomad",
             version=MOCK_VERSION,
@@ -264,7 +256,6 @@ def test_parse_years_same_year_range():
     [
         ("dep", "dep_ls_geomad"),
         ("ci", "ci_ls_geomad"),
-        (None, "ls_geomad"),
     ],
 )
 def test_dataset_prefix(owner, expected):

@@ -22,12 +22,13 @@ from ldn.utils import (
     LULC_VERSION,
     SENSOR,
     SOURCE_COOP_BUCKET,
-    LdnError,
     dataset_prefix,
     get_public_url_base,
     get_stac_geoparquet_key,
     is_bucket_source_coop,
     load_stac_geoparquet_features,
+    owner_for_region,
+    product_prefix,
     source_coop_prefix,
     version_for_dataset,
 )
@@ -37,13 +38,13 @@ logger = logging.getLogger(__name__)
 
 
 def _run_create_collection(
-    dataset: Literal["geomad", "lulc"], extent: Extent, single_region: bool, source_coop: bool
+    dataset: Literal["geomad", "lulc"], extent: Extent, collection_id: str, source_coop: bool
 ) -> Collection:
     """Create a STAC Collection for the GeoMAD or LULC dataset.
 
     Args:
         extent (Extent): The spatial and temporal extent of the collection.
-        single_region (bool): Whether the collection is for a single region (changes path/id).
+        collection_id (str): The collection ID, the region's dataset prefix (e.g. 'dep_ls_geomad').
         source_coop (bool): Whether the data is hosted on Source Cooperative, otherwise Digital Earth Pacific hosts it.
             Digital Earth Pacific is always a processor.
 
@@ -53,7 +54,6 @@ def _run_create_collection(
     if dataset == "geomad":
         mad_names = {"emad": "Euclidean", "smad": "Spectral", "bcmad": "Bray-curtis"}
 
-        collection_id = "dep_ls_geomad" if single_region else "ls_geomad"
         return Collection(
             id=collection_id,
             description="Landsat Geometric Median and Absolute Deviations (GeoMAD) over the Pacific.",
@@ -135,8 +135,9 @@ def calc_stac_extent(item_collection: ItemCollection) -> Extent:
 @collection_app.command()
 def create_collection(
     dataset: Annotated[Literal["geomad", "lulc"], typer.Option(help="Dataset name, e.g. 'geomad' or 'lulc'.")],
-    single_region: Annotated[
-        bool, typer.Option(help="Whether to create a single-region collection (e.g. for Pacific only).")
+    region: Annotated[
+        Literal["pacific", "non-pacific"],
+        typer.Option(help="Region of the collection. Each region has its own, e.g. 'dep_ls_geomad'."),
     ],
     url_root: Annotated[
         str | None,
@@ -154,35 +155,26 @@ def create_collection(
     lulc_version: Annotated[
         str, typer.Option(help="Version of the LULC data to use for calculating extents, e.g. '0-0-1'.")
     ] = LULC_VERSION,
-    product_owner: Annotated[
-        str | None,
-        typer.Option(
-            help="Must be set if single_region.",
-        ),
-    ] = None,
     has_stac_api: Annotated[
         bool, typer.Option(help="Whether the collection will be served via a STAC API (default: False).")
     ] = False,
 ):
-    """Create and write a STAC collection JSON for the specified dataset."""
-
-    if single_region and not product_owner:
-        raise LdnError("product_owner must be provided when single_region is True.")
-
+    """Create and write a region's STAC collection JSON for the specified dataset."""
     version = version_for_dataset(dataset, geomad_version, lulc_version)
+    owner = owner_for_region(region)
 
     public_url = url_root or get_public_url_base(bucket)
     _is_source_coop = is_bucket_source_coop(bucket)
     if _is_source_coop:
         public_url = f"{public_url}/{source_coop_prefix(dataset)}"
-    _dataset_prefix = dataset_prefix(product_owner, sensor, dataset)
+    _dataset_prefix = dataset_prefix(owner, sensor, dataset)
     collection_url_root = f"{public_url}/collections/{_dataset_prefix}"
 
-    parquet_key = get_stac_geoparquet_key(bucket, product_owner, sensor, dataset, version)
+    parquet_key = get_stac_geoparquet_key(bucket, owner, sensor, dataset, version)
 
     item_collection = load_stac_geoparquet_features(bucket, parquet_key)
     extent = calc_stac_extent(item_collection)
-    collection = _run_create_collection(dataset, extent, single_region, _is_source_coop)
+    collection = _run_create_collection(dataset, extent, _dataset_prefix, _is_source_coop)
 
     collection.remove_links("root")
     collection.remove_links("self")
@@ -194,9 +186,7 @@ def create_collection(
 
     collection.validate()
 
-    if _is_source_coop:
-        _dataset_prefix = f"{_dataset_prefix}/{source_coop_prefix(dataset)}"
-    key = f"{_dataset_prefix}/collection.json"
+    key = f"{product_prefix(bucket, owner, sensor, dataset)}/collection.json"
 
     collection_dict = collection.to_dict()
 
@@ -212,4 +202,4 @@ def create_collection(
         # Writes: https://dep-public-staging.s3.us-west-2.amazonaws.com/dep_ls_geomad/collection.json
         # TODO: update https://github.com/digitalearthpacific/dep-stac/blob/main/dep_collections/dep_ls_geomad.py
     else:
-        print(f"Wrote collection to {public_url}/{key}")
+        print(f"Wrote collection to {get_public_url_base(bucket)}/{key}")

@@ -132,7 +132,7 @@ spec:
             memory: 28Gi
             cpu: 2
         command: [ldn]
-        # GeoMAD for both regions from the many-region index on Source.Coop. Both regions are written under dep_ls_lulc.
+        # GeoMAD for both regions from their indexes on Source.Coop. Each region is written under its owner, e.g. ci_ls_lulc.
         args:
           - training
           - generate-training-data
@@ -152,12 +152,8 @@ spec:
           - "{{ workflow.parameters.geomad-version }}"
           - --geomad-bucket
           - "us-west-2.opendata.source.coop"
-          - --no-single-region-geomad
           - --output-bucket
           - "{{ workflow.parameters.output-bucket }}"
-          - --single-region-output
-          - --product-owner-output
-          - dep
           - --split
           - "{{ workflow.parameters.split }}"
           - "{{ workflow.parameters.overwrite }}"

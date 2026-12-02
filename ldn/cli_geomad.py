@@ -80,7 +80,6 @@ def run(
     version: Annotated[str, typer.Option()],
     region: Annotated[Literal["pacific", "non-pacific"], typer.Option()],
     bucket: Annotated[str, typer.Option(help="S3 bucket for data.")] = SOURCE_COOP_BUCKET,
-    product_owner: Annotated[str | None, typer.Option(help="Override the region-derived owner prefix.")] = None,
     overwrite: Annotated[bool, typer.Option()] = False,
     decimated: Annotated[bool, typer.Option()] = False,
     integration_test: Annotated[bool, typer.Option()] = False,
@@ -169,8 +168,8 @@ def run(
 
     grid = get_gridspec(region=region)
     geobox = grid.tile_geobox(tile_id_tuple)
-    # GeoMAD output is always written under an owner prefix (e.g. 'dep_ls_geomad').
-    owner = owner_for_region(region, product_owner)
+    # GeoMAD output is written under the region's owner prefix (e.g. 'dep_ls_geomad').
+    owner = owner_for_region(region)
 
     if decimated:
         logger.warning("Warning, using decimated (low resolution) for testing purposes.")

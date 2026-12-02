@@ -68,8 +68,6 @@ class GeomadSearcher(Searcher):
         self,
         geomad_bucket: str,
         region: Literal["pacific", "non-pacific"],
-        geomad_product_owner: str | None,
-        single_region: bool,
         sensor: str,
         geomad_version: str,
         year: str,
@@ -84,9 +82,6 @@ class GeomadSearcher(Searcher):
         Args:
             geomad_bucket: S3 bucket where the GeoMAD data is stored.
             region: Grid region, either "pacific" or "non-pacific".
-            geomad_product_owner: Override the region-derived owner prefix of the GeoMAD.
-            single_region: If True, search the owner's single region index (e.g. 'dep_ls_geomad'), otherwise the
-                many-region index (e.g. 'ls_geomad').
             sensor: Sensor name (e.g. 'ls').
             geomad_version: GeoMAD version string (e.g. "0-3-0").
             year: Year string (e.g. "2020").
@@ -94,10 +89,9 @@ class GeomadSearcher(Searcher):
             gap_fill_years: Years either side of year to also search, 0 for none.
         """
         super().__init__()
-        owner = owner_for_region(region, geomad_product_owner)
-        key = get_stac_geoparquet_key(
-            geomad_bucket, owner if single_region else None, sensor, GEOMAD_DATASET_ID, geomad_version
-        )
+        # The region's own index (e.g. 'dep_ls_geomad'), in any bucket.
+        owner = owner_for_region(region)
+        key = get_stac_geoparquet_key(geomad_bucket, owner, sensor, GEOMAD_DATASET_ID, geomad_version)
         self._url = get_stac_geoparquet_url(geomad_bucket, key)
         grid = get_gridspec(region)
         padded_geobox = grid.tile_geobox(tile_id_tuple).pad(FOCAL_PAD)
@@ -445,13 +439,6 @@ def run_classify_task(
         Literal["pacific", "non-pacific"],
         typer.Option(help="Region tile belongs to. Can be 'pacific' or 'non-pacific'."),
     ],
-    single_region_geomad: Annotated[
-        bool,
-        typer.Option(
-            help="Whether to read GeoMAD from the owner's single region index (e.g. 'dep_ls_geomad') "
-            "or the many-region index (e.g. 'ls_geomad', as on Source.Coop).",
-        ),
-    ],
     version: Annotated[
         str, typer.Option(help=f"Version of training data to output e.g. '{LULC_VERSION}'.")
     ] = LULC_VERSION,
@@ -460,7 +447,6 @@ def run_classify_task(
     ] = GEOMAD_VERSION,
     geomad_bucket: Annotated[str, typer.Option(help="S3 bucket for GeoMAD data.")] = SOURCE_COOP_BUCKET,
     output_bucket: Annotated[str, typer.Option(help="S3 bucket to write LULC data to.")] = SOURCE_COOP_BUCKET,
-    product_owner: Annotated[str | None, typer.Option(help="Override the region-derived owner prefix.")] = None,
     model_path: Annotated[str, typer.Option(help="Model to use for LULC classification.")] = DEFAULT_MODEL_PATH,
     decimated: Annotated[bool, typer.Option(help="Lower resolution data for faster processing/testing.")] = False,
     integration_test: Annotated[
@@ -551,14 +537,14 @@ def run_classify_task(
         public_url = f"{public_url}/{SOURCE_COOP_PREFIX_LULC}"
     collection_url_root = collection_url_root or f"{public_url}/collections"
 
-    owner = owner_for_region(region, product_owner)
+    owner = owner_for_region(region)
 
     components = build_pipeline_components(
         tile_id_tuple,
         year,
         version,
         output_bucket,
-        owner,  # LULC output is always written under an owner prefix (e.g. 'dep_ls_lulc').
+        owner,  # LULC output is written under the region's owner prefix (e.g. 'dep_ls_lulc').
         LULC_DATASET_ID,
         SOURCE_COOP_PREFIX_LULC if _is_source_coop else None,
         overwrite,
@@ -577,8 +563,6 @@ def run_classify_task(
     searcher = GeomadSearcher(
         geomad_bucket,
         region,
-        product_owner,
-        single_region_geomad,
         sensor,
         geomad_version,
         year,

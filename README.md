@@ -183,7 +183,9 @@ The datasets are for this workflow:
 
 For each tile and year, the pipeline finds where the source LULC products with data for that year agree. Then it takes samples from this agreement map.
 
-The training data is here: https://dep-public-staging.s3.us-west-2.amazonaws.com/index.html?prefix=dep_ls_lulc/training_data/
+The training data is in each region's LULC folder, e.g. on DEP staging:
+https://dep-public-staging.s3.us-west-2.amazonaws.com/index.html?prefix=dep_ls_lulc/training_data/ (Pacific) and
+https://dep-public-staging.s3.us-west-2.amazonaws.com/index.html?prefix=ci_ls_lulc/training_data/ (non-Pacific).
 
 1. The pipeline loads each product onto the GeoMAD grid of the tile, and applies a quality filter:
 
@@ -199,7 +201,8 @@ The training data is here: https://dep-public-staging.s3.us-west-2.amazonaws.com
 3. It takes a stratified random sample from the agreement map, only where there is valid GeoMAD data. Each class gets a share of 2,100 points by area, clipped to a minimum and maximum for the class (`CLASS_SAMPLE_N_RANGE`): 300 to 500 for tree cover and water, and 500 to 1,000 for the other classes. A class with fewer pixels gives all of them. The easy classes are capped so they don't take most of the points, and the hard classes (cropland, wetland, other) get more.
 4. It gets the model features (see [Model features](#model-features)) at each sample point.
 5. It removes the samples that have NaN feature values. The code also has a K-Means outlier filter for each class, which removes the samples furthest from the class centroid. This filter is disabled until an ablation study shows if it makes the model better.
-6. It writes GeoJSON and CSV locally, and CSV to S3. The outputs have a version, and record the region, the tile index and the year. Source.Coop is not a supported destination for training data.
+6. It writes GeoJSON and CSV locally, and CSV to S3 (a DEP bucket or Source.Coop), under the region's owner prefix like
+   the other products: `{owner}_ls_lulc/training_data/{version}/{region}/{x}/{y}/{year}/samples.csv`.
 
 Some tiles cross the antimeridian (for example, parts of Kiribati and Fiji). For these tiles, the pipeline splits the country geometries at 180 degrees. It loads and reprojects the LULC products in an east half and a west half, and then merges the halves.
 
@@ -217,11 +220,12 @@ The Pacific training tiles were selected by hand to include the main environment
 
 #### 2. Test data
 
-https://dep-public-staging.s3.us-west-2.amazonaws.com/index.html?prefix=dep_ls_lulc/test_data/
+https://dep-public-staging.s3.us-west-2.amazonaws.com/index.html?prefix=dep_ls_lulc/test_data/ (Pacific) and
+https://dep-public-staging.s3.us-west-2.amazonaws.com/index.html?prefix=ci_ls_lulc/test_data/ (non-Pacific)
 
 The test data is a frozen set of held-out tiles (`TEST_TILES` in `ldn/training_data.py`). It is only for comparing data and model versions. Do not train a model with it. `--split train` does not make these tiles.
 
-Make the test data with `make test-data-generate` (`--split test`). It uses a fixed random seed, and is written to `dep_ls_lulc/test_data/{TEST_DATA_VERSION}/{region}/`. It cannot be overwritten. To make it again, change `TEST_DATA_VERSION`. Human or AI validation of the LULC outputs is a different dataset, made later.
+Make the test data with `make test-data-generate` (`--split test`). It uses a fixed random seed, and is written to `{owner}_ls_lulc/test_data/{TEST_DATA_VERSION}/{region}/`. It cannot be overwritten. To make it again, change `TEST_DATA_VERSION`. Human or AI validation of the LULC outputs is a different dataset, made later.
 
 The number of tiles to use (the Pacific has about 517 tiles and the non-Pacific region about 300, all with SIDS land):
 
@@ -433,16 +437,21 @@ Data products:
 1. https://source.coop/auspatious/geomad-sids
 2. https://source.coop/auspatious/lulc-sids
 
-Each region has its own subfolder, but one index in the parent folder includes the two regions. See [README_Source.Coop.md](https://github.com/auspatious/ldn-lulc/blob/main/README_Source.Coop.md) for more details.
+Each region has its own folder, with its own index and collection, the same as in DEP's buckets. The two regions' grids
+have tiles with the same x/y, so their item IDs start with the region's owner (`dep` or `ci`) to keep them apart. See
+[README_Source.Coop.md](https://github.com/auspatious/ldn-lulc/blob/main/README_Source.Coop.md) for more details.
 
 
 #### STAC GeoParquet Index
 
-There is one index for the two regions. You can query it directly. You do not have to download the full catalog.
+Each region has an index for each version. You can query it directly. You do not have to download the full catalog.
 
 ```
-https://data.source.coop/auspatious/geomad-sids/ls_geomad/0-2-1/ls_geomad.parquet
+https://data.source.coop/auspatious/geomad-sids/dep_ls_geomad/{version}/dep_ls_geomad.parquet
+https://data.source.coop/auspatious/geomad-sids/ci_ls_geomad/{version}/ci_ls_geomad.parquet
 ```
+
+Versions up to 0-2-1 also have one index for both regions, `ls_geomad/{version}/ls_geomad.parquet`.
 
 #### How to use this product in Python
 
@@ -453,7 +462,7 @@ from odc.stac import load
 from rustac import search_sync
 from pystac import Item
 
-url = "https://data.source.coop/auspatious/geomad-sids/ls_geomad/0-2-1/ls_geomad.parquet"
+url = "https://data.source.coop/auspatious/geomad-sids/dep_ls_geomad/0-2-1/dep_ls_geomad.parquet"  # Pacific
 bbox = [166.0, -22.5, 167.0, -21.5]  # Subset of New Caledonia example
 
 search_items = search_sync(url, bbox=bbox, datetime="2023")
