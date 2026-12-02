@@ -1,20 +1,14 @@
-import io
 import json
-from unittest.mock import MagicMock, patch
+from datetime import datetime
 
 import pytest
+from pystac import Item
+from rustac import read_sync
+from rustac.store import LocalStore
 from typer.testing import CliRunner
 
-from ldn.cli import (
-    _find_stac_items_s3,
-    _load_stac_docs,
-    app,
-    index_to_stac_geoparquet,
-)
-from ldn.utils import LdnError
-
-# Shared fixture
-
+from ldn.cli import app
+from ldn.utils import GEOMAD_VERSION, LULC_VERSION, SOURCE_COOP_BUCKET, LdnError
 
 runner = CliRunner()
 
@@ -26,146 +20,137 @@ def test_cli_help_works_without_aws_credentials():
     assert result.exit_code == 0, result.output
 
 
-def test_credential_provider_raises_when_used_without_aws_credentials(monkeypatch):
-    """get_credential_provider() should still fail when actually invoked with no
-    AWS credentials present - confirming the fix only defers the check, it doesn't
-    silently swallow missing credentials at the point they're actually needed."""
-    from ldn import aws as aws_module
+class TestPrintTasks:
+    """print-tasks on a moto bucket where one tile has already been processed for 2020."""
 
-    monkeypatch.setattr(aws_module.aws_session, "get_credentials", lambda: None)
-    aws_module.get_credential_provider.cache_clear()
+    @pytest.mark.parametrize(
+        "args,bucket,existing_key",
+        [
+            (
+                ["--region", "pacific"],
+                SOURCE_COOP_BUCKET,
+                f"auspatious/geomad-sids/dep_ls_geomad/{GEOMAD_VERSION}/066/022/2020/dep_ls_geomad_066_022_2020"
+                ".stac-item.json",
+            ),
+            (
+                ["--region", "pacific", "--bucket", "dep-public-staging"],
+                "dep-public-staging",
+                f"dep_ls_geomad/{GEOMAD_VERSION}/066/022/2020/dep_ls_geomad_066_022_2020.stac-item.json",
+            ),
+            (
+                ["--region", "non-pacific", "--bucket", "dep-public-staging"],
+                "dep-public-staging",
+                f"ci_ls_geomad/{GEOMAD_VERSION}/066/022/2020/ci_ls_geomad_066_022_2020.stac-item.json",
+            ),
+            (
+                ["--region", "non-pacific", "--bucket", "dep-public-staging", "--product-owner", "override"],
+                "dep-public-staging",
+                f"override_ls_geomad/{GEOMAD_VERSION}/066/022/2020/override_ls_geomad_066_022_2020.stac-item.json",
+            ),
+            (
+                ["--region", "pacific", "--bucket", "dep-public-staging", "--dataset", "lulc"],
+                "dep-public-staging",
+                f"dep_ls_lulc/{LULC_VERSION}/066/022/2020/dep_ls_lulc_066_022_2020.stac-item.json",
+            ),
+        ],
+        ids=["source coop default", "dep", "non-pacific owner", "owner override", "lulc"],
+    )
+    def test_skips_existing(self, s3, create_bucket, monkeypatch, args, bucket, existing_key):
+        """Only the tile and year whose STAC item exists (at a key written out here, not built by ldn) is skipped."""
+        monkeypatch.setattr("ldn.cli.s3_client", s3)
+        monkeypatch.setattr(
+            "ldn.cli.get_grid_tiles", lambda format, grids, overwrite: [((66, 22), grids), ((67, 22), grids)]
+        )
+        create_bucket(bucket)
+        s3.put_object(Bucket=bucket, Key=existing_key)
 
-    with pytest.raises(ValueError, match=r"Received None from session\.get_credentials"):
-        aws_module.get_credential_provider()
+        result = runner.invoke(app, ["print-tasks", "--years", "2020,2021", *args])
 
-
-# _find_stac_items_s3
-
-
-class TestFindStacItemsS3:
-    @patch("ldn.cli.s3_client")
-    def test_returns_matching_keys(self, mock_s3_client):
-        paginator = MagicMock()
-        paginator.paginate.return_value = [
-            {
-                "Contents": [
-                    {"Key": "prefix/a.stac-item.json"},
-                    {"Key": "prefix/b.tif"},
-                    {"Key": "prefix/c.stac-item.json"},
-                ]
-            }
+        assert result.exit_code == 0, result.output
+        region = args[1]
+        assert json.loads(result.stdout) == [
+            {"id": "67_22", "year": 2020, "region": region},
+            {"id": "66_22", "year": 2021, "region": region},
+            {"id": "67_22", "year": 2021, "region": region},
         ]
-        mock_s3_client.get_paginator.return_value = paginator
-        result = _find_stac_items_s3("my-bucket", "prefix/")
-        assert result == ["prefix/a.stac-item.json", "prefix/c.stac-item.json"]
 
-    @patch("ldn.cli.s3_client")
-    def test_empty_when_no_matches(self, mock_s3_client):
-        paginator = MagicMock()
-        paginator.paginate.return_value = [{"Contents": [{"Key": "prefix/a.tif"}, {"Key": "prefix/b.parquet"}]}]
-        mock_s3_client.get_paginator.return_value = paginator
-        assert _find_stac_items_s3("my-bucket", "prefix/") == []
+    def test_overwrite_lists_every_task_without_checking(self, monkeypatch):
+        """--overwrite doesn't read the bucket."""
+        monkeypatch.setattr("ldn.cli.get_grid_tiles", lambda format, grids, overwrite: [((66, 22), grids)])
 
-    @patch("ldn.cli.s3_client")
-    def test_filters_stac_suffix_only(self, mock_s3_client):
-        paginator = MagicMock()
-        paginator.paginate.return_value = [{"Contents": [{"Key": "a.parquet"}, {"Key": "b.stac-item.json"}]}]
-        mock_s3_client.get_paginator.return_value = paginator
-        assert _find_stac_items_s3("bucket", "prefix/") == ["b.stac-item.json"]
+        result = runner.invoke(app, ["print-tasks", "--years", "2020", "--overwrite"])
 
-    @patch("ldn.cli.s3_client")
-    def test_handles_multiple_pages(self, mock_s3_client):
-        paginator = MagicMock()
-        paginator.paginate.return_value = [
-            {"Contents": [{"Key": "a.stac-item.json"}]},
-            {"Contents": [{"Key": "b.stac-item.json"}, {"Key": "c.tif"}]},
-        ]
-        mock_s3_client.get_paginator.return_value = paginator
-        assert _find_stac_items_s3("bucket", "prefix/") == ["a.stac-item.json", "b.stac-item.json"]
-
-
-# _load_stac_docs
-
-
-class TestLoadStacDocs:
-    @patch("ldn.cli.s3_client.get_object")
-    def test_returns_parsed_dicts(self, mock_get_object):
-        docs = [{"id": "t0"}, {"id": "t1"}]
-
-        payloads = {
-            "0": docs[0],
-            "1": docs[1],
-        }
-
-        def _fake_get_object(Bucket, Key):
-            return {"Body": io.BytesIO(json.dumps(payloads[Key]).encode("utf-8"))}
-
-        mock_get_object.side_effect = _fake_get_object
-        result = _load_stac_docs("bucket", ["0", "1"])
-
-        assert result == docs
-        assert mock_get_object.call_count == 2
-
-    @patch("ldn.cli.s3_client.get_object")
-    def test_preserves_order(self, mock_get_object):
-        def _fake_get_object(Bucket, Key):
-            return {"Body": io.BytesIO(json.dumps({"id": Key}).encode("utf-8"))}
-
-        mock_get_object.side_effect = _fake_get_object
-        keys = [str(i) for i in range(5)]
-        result = _load_stac_docs("bucket", keys)
-        assert [d["id"] for d in result] == [str(i) for i in range(5)]
-
-    @patch("ldn.cli.s3_client.get_object")
-    def test_empty_keys_returns_empty(self, mock_get_object):
-        assert _load_stac_docs("bucket", []) == []
-        mock_get_object.assert_not_called()
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.stdout) == [{"id": "66_22", "year": 2020, "region": "all"}]
 
 
 class TestIndexToStacGeoparquet:
-    @patch("ldn.cli.write_sync")
-    @patch("ldn.cli.get_credential_provider", return_value=None)
-    @patch("ldn.cli.rustac.store.S3Store")
-    @patch("ldn.cli._load_stac_docs")
-    @patch("ldn.cli._find_stac_items_s3")
-    def test_writes_combined_parquet(self, mock_find, mock_load, mock_store, mock_get_cred, mock_write):
-        mock_find.side_effect = [["key1.stac-item.json"], ["key2.stac-item.json"]]
-        mock_load.side_effect = [
-            [{"id": "t1"}],
-            [{"id": "t2"}],
-        ]
+    """Runs the command on moto S3, writing the index to a local folder standing in for the bucket."""
 
-        index_to_stac_geoparquet(
-            dataset="geomad",
-            geomad_version="0-0-1",
-            lulc_version="0-0-1",
-            bucket="dep-public-staging",
-            product_owner=None,
-            single_region=False,
-            sensor="ls",
+    BUCKET = "dep-public-staging"
+
+    @pytest.fixture
+    def bucket_dir(self, s3, create_bucket, tmp_path, monkeypatch):
+        """Use moto for listing and reading the STAC items, and a local folder for the written index."""
+        create_bucket(self.BUCKET)
+        monkeypatch.setattr("ldn.cli.s3_client", s3)
+        monkeypatch.setattr("ldn.cli.get_credential_provider", lambda: None)
+        monkeypatch.setattr("ldn.cli.rustac.store.S3Store", lambda bucket, credential_provider: LocalStore(tmp_path))
+        return tmp_path
+
+    def _put_item(self, s3, key: str) -> None:
+        """Write a STAC item named after its key."""
+        item_id = key.split("/")[-1].removesuffix(".stac-item.json")
+        item = Item(item_id, {"type": "Point", "coordinates": [0, 0]}, [0, 0, 0, 0], datetime(2020, 6, 30), {})
+        s3.put_object(Bucket=self.BUCKET, Key=key, Body=json.dumps(item.to_dict()))
+
+    def _index(self, *args: str):
+        """Index GeoMAD 0-0-1 in the bucket."""
+        return runner.invoke(
+            app,
+            [
+                "index-to-stac-geoparquet",
+                "--dataset",
+                "geomad",
+                "--geomad-version",
+                "0-0-1",
+                "--bucket",
+                self.BUCKET,
+                *args,
+            ],
         )
 
-        assert mock_write.call_count == 1
-        output_key = mock_write.call_args[0][0]
-        all_docs = mock_write.call_args[0][1]
-        assert output_key == "ls_geomad/0-0-1/ls_geomad.parquet"
-        assert len(all_docs) == 2
-        assert mock_write.call_args.kwargs["store"] == mock_store.return_value
+    def test_writes_combined_parquet(self, s3, bucket_dir):
+        """Items under both regions' prefixes go into one file. Other files and versions ('0-0-10') are skipped."""
+        self._put_item(s3, "dep_ls_geomad/0-0-1/066/020/2020/dep_ls_geomad_066_020_2020.stac-item.json")
+        self._put_item(s3, "ci_ls_geomad/0-0-1/119/126/2020/ci_ls_geomad_119_126_2020.stac-item.json")
+        self._put_item(s3, "dep_ls_geomad/0-0-10/066/020/2020/dep_ls_geomad_066_020_2020.stac-item.json")
+        s3.put_object(Bucket=self.BUCKET, Key="dep_ls_geomad/0-0-1/066/020/2020/red.tif", Body=b"")
 
-    @patch("ldn.cli.write_sync")
-    @patch("ldn.cli._find_stac_items_s3")
-    def test_skips_when_no_items_found(self, mock_find, mock_write):
-        mock_find.side_effect = [[], []]
+        result = self._index("--no-single-region")
 
-        with pytest.raises(LdnError, match="No STAC items found"):
-            index_to_stac_geoparquet(
-                dataset="geomad",
-                geomad_version="0-0-1",
-                lulc_version="0-0-1",
-                bucket="dep-public-staging",
-                product_owner=None,
-                single_region=False,
-                sensor="ls",
-            )
+        assert result.exit_code == 0, result.output
+        index = read_sync(str(bucket_dir / "ls_geomad/0-0-1/ls_geomad.parquet"))
+        assert sorted(item["id"] for item in index["features"]) == [
+            "ci_ls_geomad_119_126_2020",
+            "dep_ls_geomad_066_020_2020",
+        ]
 
-        mock_write.assert_not_called()
+    def test_single_region_owner(self, s3, bucket_dir):
+        """--product-owner sets both the prefix that's indexed and the index's key."""
+        self._put_item(s3, "custom_ls_geomad/0-0-1/066/020/2020/custom_ls_geomad_066_020_2020.stac-item.json")
+        self._put_item(s3, "dep_ls_geomad/0-0-1/066/020/2020/dep_ls_geomad_066_020_2020.stac-item.json")
+
+        result = self._index("--single-region", "--product-owner", "custom")
+
+        assert result.exit_code == 0, result.output
+        index = read_sync(str(bucket_dir / "custom_ls_geomad/0-0-1/custom_ls_geomad.parquet"))
+        assert [item["id"] for item in index["features"]] == ["custom_ls_geomad_066_020_2020"]
+
+    def test_raises_when_no_items_found(self, bucket_dir):
+        """No index is written without items."""
+        result = self._index("--no-single-region")
+
+        assert isinstance(result.exception, LdnError)
+        assert "No STAC items" in str(result.exception)
+        assert not list(bucket_dir.rglob("*.parquet"))

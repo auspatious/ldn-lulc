@@ -14,8 +14,10 @@ from ldn.utils import ALL_COUNTRIES, NON_DEP_COUNTRIES
     ],
 )
 def test_list_countries_returns_sorted_source_dict(grids, expected_source):
+    """Each grid's countries, sorted by name."""
     assert list_countries(grids) == dict(sorted(expected_source.items()))
 
 
 def test_list_countries_default_is_all():
+    """Without a grid, all countries."""
     assert list_countries() == dict(sorted(ALL_COUNTRIES.items()))
