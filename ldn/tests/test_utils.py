@@ -13,7 +13,6 @@ from ldn.utils import (
     get_pathstyle_url_base,
     get_public_url_base,
     get_stac_geoparquet_key,
-    get_stac_geoparquet_url,
     parse_tile_id,
     parse_years,
     source_coop_prefix,
@@ -61,7 +60,7 @@ class TestGetGeomadStacGeoparquetUrl:
             dataset="geomad",
             version=MOCK_VERSION,
         )
-        url = get_stac_geoparquet_url(bucket=bucket, key=key)
+        url = f"{get_pathstyle_url_base(bucket)}/{key}"
         assert url == expected
 
 

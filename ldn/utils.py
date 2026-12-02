@@ -210,19 +210,6 @@ def get_stac_geoparquet_key(bucket: str, sensor: str, dataset: Literal["geomad",
     return collection_key(bucket, sensor, dataset, f"{version}/{collection_id(bucket, sensor, dataset)}.parquet")
 
 
-def get_stac_geoparquet_url(bucket: str, key: str) -> str:
-    """Return the URL to the GeoMAD STAC-Geoparquet file for use with rustac/DuckDB.
-
-    Args:
-        bucket: The S3 bucket name or custom domain.
-        key: The S3 key for the STAC-Geoparquet file.
-
-    Returns:
-        Path style URL to the STAC-Geoparquet file. e.g. https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop/auspatious/geomad-sids/dep_ls_geomad/0-3-0/dep_ls_geomad.parquet
-    """
-    return f"{get_pathstyle_url_base(bucket)}/{key}"
-
-
 def parse_years(years: str) -> list[int]:
     """Parse a years string into a list of integers.
 

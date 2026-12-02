@@ -24,9 +24,9 @@ from ldn.utils import (
     SENSOR,
     LdnError,
     bucket_regions,
+    get_pathstyle_url_base,
     get_public_url_base,
     get_stac_geoparquet_key,
-    get_stac_geoparquet_url,
     is_bucket_source_coop,
     parse_tile_id,
     parse_years,
@@ -246,7 +246,7 @@ def index_to_stac_geoparquet(
     store = rustac.store.S3Store(
         bucket, credential_provider=get_credential_provider()
     )  # TODO: Fix type of rustac.store
-    url = get_stac_geoparquet_url(bucket, parquet_key)
+    url = f"{get_pathstyle_url_base(bucket)}/{parquet_key}"
     logger.info(f"Writing STAC-Geoparquet ({len(docs)} items) to {url}")
     write_sync(parquet_key, docs, store=store)
     logger.info(f"Done. Wrote {len(docs)} items to {url}")
