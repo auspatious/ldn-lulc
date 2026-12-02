@@ -612,8 +612,8 @@ Writing to Source.Coop differs from DEP staging in:
 Everything else is the same code, so test it against DEP staging first. A local run to Source.Coop with the
 `sc-writer` profile also tests 1, 3 and 4.
 
-Local end-to-end tests run one decimated Pacific tile (`066_021`, 2020) with a throwaway version (`e2e-$USER`) through
-GeoMAD, its index, LULC and its index. Against DEP staging, with `AWS_PROFILE` set to your DEP staging SSO profile:
+Local end-to-end tests run decimated 2020 tiles with a throwaway version (`e2e-$USER`) through GeoMAD, its index, LULC
+and its index. Against DEP staging, with `AWS_PROFILE` set to your DEP staging SSO profile:
 
 ```bash
 make e2e-dep-staging
@@ -621,10 +621,10 @@ make e2e-dep-staging-clean  # Delete the throwaway version.
 ```
 
 Check that the STAC items, COGs, `source-items` files and indexes open from their public URLs before cleaning up.
-Override `E2E_VERSION`, `E2E_TILE` or `E2E_MODEL` as needed, e.g. `make e2e-dep-staging E2E_VERSION=e2e-test-2`.
+Override `E2E_VERSION`, `E2E_PACIFIC_TILE` or `E2E_NON_PACIFIC_TILE` as needed, e.g. `make e2e-dep-staging E2E_VERSION=e2e-test-2`.
 
-The same test against Source.Coop, with `AWS_PROFILE=sc-writer`. Source.Coop has one index for both regions, so the
-indexes are built with `--no-single-region` and LULC reads GeoMAD with `--no-single-region-geomad`:
+The same test against Source.Coop, with `AWS_PROFILE=sc-writer`. It also runs the non-Pacific tile (`119_126`), because
+Source.Coop's index needs items in both regions:
 
 ```bash
 make e2e-source-coop
