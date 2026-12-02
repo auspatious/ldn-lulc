@@ -1,10 +1,11 @@
 import json
 from datetime import datetime
+from pathlib import Path
 
 import pytest
+from obstore.store import LocalStore
 from pystac import Item
 from rustac import read_sync
-from rustac.store import LocalStore
 from typer.testing import CliRunner
 
 from ldn.cli import app
@@ -106,22 +107,21 @@ class TestPrintTasks:
 
 
 class TestIndexToStacGeoparquet:
-    """Runs the command on moto S3, writing the index to a local folder standing in for the bucket."""
+    """Runs the command on a local folder standing in for the bucket, and reads the index it writes."""
 
     @pytest.fixture
-    def bucket_dir(self, s3, tmp_path, monkeypatch):
-        """Use moto for listing and reading the STAC items, and a local folder for the written index."""
-        monkeypatch.setattr("ldn.cli.s3_client", s3)
-        monkeypatch.setattr("ldn.cli.get_credential_provider", lambda: None)
-        monkeypatch.setattr("ldn.cli.rustac.store.S3Store", lambda bucket, credential_provider: LocalStore(tmp_path))
+    def bucket_dir(self, tmp_path, monkeypatch) -> Path:
+        """A local obstore folder in place of the bucket's S3 store."""
+        monkeypatch.setattr("ldn.cli.s3_store", lambda *_, **__: LocalStore(tmp_path))
         return tmp_path
 
     @staticmethod
-    def _put_item(s3, bucket: str, key: str) -> None:
+    def _put_item(bucket_dir: Path, key: str) -> None:
         """Write a STAC item named after its key."""
         item_id = key.split("/")[-1].removesuffix(".stac-item.json")
         item = Item(item_id, {"type": "Point", "coordinates": [0, 0]}, [0, 0, 0, 0], datetime(2020, 6, 30), {})
-        s3.put_object(Bucket=bucket, Key=key, Body=json.dumps(item.to_dict()))
+        (bucket_dir / key).parent.mkdir(parents=True, exist_ok=True)
+        (bucket_dir / key).write_text(json.dumps(item.to_dict()))
 
     @staticmethod
     def _index(bucket: str):
@@ -130,14 +130,13 @@ class TestIndexToStacGeoparquet:
             app, ["index-to-stac-geoparquet", "--dataset", "geomad", "--geomad-version", "0-0-1", "--bucket", bucket]
         )
 
-    def test_source_coop_index_has_both_regions(self, s3, create_bucket, bucket_dir):
+    def test_source_coop_index_has_both_regions(self, bucket_dir):
         """Items under both regions' prefixes go into one index. Other files and versions ('0-0-10') are skipped."""
-        create_bucket(SOURCE_COOP_BUCKET)
         root = "auspatious/geomad-sids"
-        self._put_item(s3, SOURCE_COOP_BUCKET, f"{root}/dep_ls_geomad/0-0-1/066/020/2020/dep_066_020.stac-item.json")
-        self._put_item(s3, SOURCE_COOP_BUCKET, f"{root}/ci_ls_geomad/0-0-1/119/126/2020/ci_119_126.stac-item.json")
-        self._put_item(s3, SOURCE_COOP_BUCKET, f"{root}/dep_ls_geomad/0-0-10/066/020/2020/dep_v10.stac-item.json")
-        s3.put_object(Bucket=SOURCE_COOP_BUCKET, Key=f"{root}/dep_ls_geomad/0-0-1/066/020/2020/red.tif", Body=b"")
+        self._put_item(bucket_dir, f"{root}/dep_ls_geomad/0-0-1/066/020/2020/dep_066_020.stac-item.json")
+        self._put_item(bucket_dir, f"{root}/ci_ls_geomad/0-0-1/119/126/2020/ci_119_126.stac-item.json")
+        self._put_item(bucket_dir, f"{root}/dep_ls_geomad/0-0-10/066/020/2020/dep_v10.stac-item.json")
+        (bucket_dir / root / "dep_ls_geomad/0-0-1/066/020/2020/red.tif").write_bytes(b"")
 
         result = self._index(SOURCE_COOP_BUCKET)
 
@@ -145,10 +144,9 @@ class TestIndexToStacGeoparquet:
         index = read_sync(str(bucket_dir / root / "ls_geomad/0-0-1/ls_geomad.parquet"))
         assert sorted(item["id"] for item in index["features"]) == ["ci_119_126", "dep_066_020"]
 
-    def test_dep_index_has_the_pacific(self, s3, create_bucket, bucket_dir):
+    def test_dep_index_has_the_pacific(self, bucket_dir):
         """DEP's buckets only hold the Pacific, in their dep_ folder."""
-        create_bucket("dep-public-staging")
-        self._put_item(s3, "dep-public-staging", "dep_ls_geomad/0-0-1/066/020/2020/dep_066_020.stac-item.json")
+        self._put_item(bucket_dir, "dep_ls_geomad/0-0-1/066/020/2020/dep_066_020.stac-item.json")
 
         result = self._index("dep-public-staging")
 
@@ -156,11 +154,9 @@ class TestIndexToStacGeoparquet:
         index = read_sync(str(bucket_dir / "dep_ls_geomad/0-0-1/dep_ls_geomad.parquet"))
         assert [item["id"] for item in index["features"]] == ["dep_066_020"]
 
-    def test_raises_when_a_region_has_no_items(self, s3, create_bucket, bucket_dir):
+    def test_raises_when_a_region_has_no_items(self, bucket_dir):
         """A partial Source.Coop index (e.g. no non-Pacific items) isn't written."""
-        create_bucket(SOURCE_COOP_BUCKET)
-        key = "auspatious/geomad-sids/dep_ls_geomad/0-0-1/066/020/2020/dep_066_020.stac-item.json"
-        self._put_item(s3, SOURCE_COOP_BUCKET, key)
+        self._put_item(bucket_dir, "auspatious/geomad-sids/dep_ls_geomad/0-0-1/066/020/2020/dep_066_020.stac-item.json")
 
         result = self._index(SOURCE_COOP_BUCKET)
 
