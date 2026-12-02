@@ -18,7 +18,7 @@ from ldn.geomad import (
     InsufficientScenesError,
 )
 from ldn.grids import get_gridspec
-from ldn.raster import LANDSAT_OFFSET, LANDSAT_SCALE, AwsStacTask, build_pipeline_components, stac_providers
+from ldn.raster import LANDSAT_OFFSET, LANDSAT_SCALE, AwsStacTask, build_pipeline_components
 from ldn.utils import (
     GEOMAD_DATASET_ID,
     GEOMAD_VERSION,
@@ -258,7 +258,6 @@ def run(
                 searcher=searcher,
                 loader=loader,
                 processor=processor,
-                providers=stac_providers(GEOMAD_DATASET_ID, _is_source_coop),
                 collection_id=collection_id(bucket, sensor, GEOMAD_DATASET_ID),
                 collection_url=collection_url(bucket, sensor, GEOMAD_DATASET_ID, collection_url_root),
                 logger=logger,

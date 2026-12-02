@@ -61,6 +61,8 @@ Each item records its provenance, so it describes itself without a collection:
   (this repository at its commit, the Docker image and tag, and the dep-tools version), `processing:version` (the image
   tag), `processing:datetime` (UTC) and a `processing-software` link to the code. They come from the `IMAGE_TAG`,
   `COMMIT` and `IMAGE_REPO` environment variables set in the Docker image, so local runs only record dep-tools.
+- `dep:run_id`, added by dep-tools: the Argo workflow name, from the `ARGO_WORKFLOW_NAME` environment variable the
+  workflow templates set. Local runs don't have one.
 - Providers: Digital Earth Pacific (processor, and host when the data is not on Source Cooperative), Source Cooperative
   (host), Auspatious (processor, with `processing:facility`, level and lineage), USGS and NASA.
 - A `source-items` asset: a stac-geoparquet file next to the item, written by dep-tools, with every input item that
@@ -684,6 +686,18 @@ Build the image locally with [Buildx](https://docs.docker.com/buildx/working-wit
 docker buildx build . --tag ldn-lulc:dev
 docker run --rm ldn-lulc:dev ldn --help
 ```
+
+STAC items record the image and commit from the `IMAGE_TAG` and `COMMIT` build arguments (see
+[STAC metadata](#stac-metadata)). CI sets them. For a local image that writes items, set them too, or the
+`processing-software` link has no commit:
+
+```bash
+docker buildx build . --tag ldn-lulc:dev \
+  --build-arg IMAGE_TAG=ldn-lulc:dev \
+  --build-arg COMMIT=$(git rev-parse HEAD)
+```
+
+Argo sets `ARGO_WORKFLOW_NAME` (written to items as `dep:run_id`) in the workflow templates. Local runs don't have one.
 
 Run a command in the container:
 
