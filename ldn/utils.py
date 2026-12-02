@@ -95,10 +95,10 @@ GEOMAD_VERSION = "0-3-0"
 # reuses training data 0-2-1, which has the features it removed, and the training notebook drops them.
 LULC_VERSION = "0-2-2"
 MODEL_VERSION = "0-2-2"
-TRAINING_DATA_VERSION = "0-2-1"
+TRAINING_DATA_VERSION = "0-2-2"
 # TEST_DATA_VERSION is independent of the other versions and changes should be minimised. Like the training data, it
 # can have more features than the model uses (since issue #164).
-TEST_DATA_VERSION = "0-0-3"
+TEST_DATA_VERSION = "0-0-4"
 
 # Each region's items, indexes and collections are under its own prefix (e.g. 'dep_ls_geomad'), in every bucket. The
 # two regions' grids have tiles with the same x/y, so this keeps their item IDs and keys apart.
