@@ -163,6 +163,22 @@ class TestIndexToStacGeoparquet:
         assert mock_write.call_args.kwargs["store"] == mock_store.return_value
 
     @patch("ldn.cli.write_sync")
+    @patch("ldn.cli._find_stac_items_s3")
+    def test_raises_when_a_region_has_no_items(self, mock_find, mock_write):
+        """A partial Source.Coop index (e.g. no non-Pacific items) isn't written."""
+        mock_find.side_effect = lambda bucket, prefix: [] if "ci_ls_geomad" in prefix else [f"{prefix}a.stac-item.json"]
+        with pytest.raises(LdnError, match="ci_ls_geomad"):
+            index_to_stac_geoparquet(
+                dataset="geomad",
+                geomad_version="0-0-1",
+                lulc_version="0-0-1",
+                bucket="us-west-2.opendata.source.coop",
+                sensor="ls",
+            )
+
+        mock_write.assert_not_called()
+
+    @patch("ldn.cli.write_sync")
     @patch("ldn.cli._find_stac_items_s3", return_value=[])
     def test_raises_when_no_items_found(self, mock_find, mock_write):
         with pytest.raises(LdnError, match="No STAC items found"):

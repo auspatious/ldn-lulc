@@ -233,10 +233,14 @@ def index_to_stac_geoparquet(
     prefixes = [f"{region_prefix(bucket, region, sensor, dataset)}/{version}/" for region in bucket_regions(bucket)]
     parquet_key = get_stac_geoparquet_key(bucket, sensor, dataset, version)
 
-    logger.info(f"Listing STAC items under {prefixes}")
-    keys = [key for prefix in prefixes for key in _find_stac_items_s3(bucket, prefix)]
-    if not keys:
-        raise LdnError(f"No STAC items found under {prefixes}, cannot build index.")
+    keys = []
+    for prefix in prefixes:
+        prefix_keys = _find_stac_items_s3(bucket, prefix)
+        logger.info(f"Found {len(prefix_keys)} STAC items under '{prefix}'")
+        # Every region the bucket holds must be in its index, or tasks reading it fail later with missing items.
+        if not prefix_keys:
+            raise LdnError(f"No STAC items found under '{prefix}', cannot build index.")
+        keys += prefix_keys
     logger.info(f"Loading {len(keys)} STAC items")
     docs = _load_stac_docs(bucket, keys)
 
