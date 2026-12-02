@@ -14,6 +14,7 @@ from ldn.utils import (
     get_public_url_base,
     get_stac_geoparquet_key,
     get_stac_geoparquet_url,
+    lulc_key,
     parse_tile_id,
     parse_years,
     source_coop_prefix,
@@ -250,3 +251,15 @@ def test_parse_years_same_year_range():
 def test_dataset_prefix(region, expected):
     with patch(f"{MODULE}.SENSOR", "ls"):
         assert dataset_prefix(region, "ls", "geomad") == expected
+
+
+@pytest.mark.parametrize(
+    "bucket,key",
+    [
+        ("us-west-2.opendata.source.coop", "auspatious/lulc-sids/models/0-2-2/model.joblib"),
+        ("dep-public-staging", "models/0-2-2/model.joblib"),
+    ],
+)
+def test_lulc_key_is_at_the_lulc_product_root(bucket, key):
+    """Files for both regions (the model, training and test data) are at the root of the LULC product."""
+    assert lulc_key(bucket, "models/0-2-2/model.joblib") == key

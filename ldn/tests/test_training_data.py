@@ -377,7 +377,7 @@ class TestTrainingDataKey:
             ),
         ],
     )
-    def test_written_to_the_lulc_root(self, monkeypatch, bucket, tile_id, region, key):
+    def test_written_to_the_lulc_product_root(self, monkeypatch, bucket, tile_id, region, key):
         """Training data is for the model of both regions, so it is at the root of the LULC product, split by region."""
         monkeypatch.setattr("ldn.training_data.object_exists", lambda bucket, key: False)
         keys = []

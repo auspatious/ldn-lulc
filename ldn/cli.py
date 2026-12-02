@@ -222,8 +222,7 @@ def index_to_stac_geoparquet(
     """Build a STAC-Geoparquet index of a region's STAC items for a dataset version.
 
     Reads the STAC items under the region's prefix (e.g. 'dep_ls_geomad/0-3-0/') and writes the index next to
-    them (e.g. 'dep_ls_geomad/0-3-0/dep_ls_geomad.parquet'). To index an existing version, run this on it: its STAC
-    items are all that is needed.
+    them (e.g. 'dep_ls_geomad/0-3-0/dep_ls_geomad.parquet').
 
     Args:
         dataset: Which dataset to index, e.g. 'geomad' or 'lulc'.

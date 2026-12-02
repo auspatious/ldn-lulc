@@ -109,8 +109,7 @@ GEOMAD_DATASET_ID = "geomad"
 LULC_DATASET_ID = "lulc"
 
 LS7_YEAR_THRESHOLD = 2012
-# Years with training data. Each year from 2017 to 2021 has at least 2 LULC products to agree (2020 has 3), see
-# plan-label-propagation2.md.
+# Years with training data. Each year from 2017 to 2021 has at least 2 LULC products to agree (2020 has 3)
 TRAINING_DATA_YEARS = ["2020", "2021"]
 CLASS_ATTR = "lulc"
 # Nodata for LULC classes, in the reference products and our outputs (no_data in typology_mapping.yaml).
@@ -297,6 +296,17 @@ def load_stac_geoparquet_features(bucket: str, prefix: str) -> ItemCollection:
         raise LdnError("No items found.")
     logger.info(f"Loaded {len(features)} features from {prefix}")
     return ItemCollection(features)
+
+
+def lulc_key(bucket: str, path: str) -> str:
+    """S3 key of a file at the root of the LULC product: files used by both regions (the model, training and test data).
+
+    Only use the Source.Coop bucket for them.
+
+    e.g. auspatious/lulc-sids/models/0-2-2/lulc_random_forest_model.joblib   (Source.Coop)
+         models/0-2-2/lulc_random_forest_model.joblib                        (other buckets)
+    """
+    return f"{SOURCE_COOP_PREFIX_LULC}/{path}" if is_bucket_source_coop(bucket) else path
 
 
 def product_prefix(

@@ -199,7 +199,7 @@ def run(
         year,
         version,
         bucket,
-        region,  # GeoMAD output is written under the region's prefix (e.g. 'dep_ls_geomad').
+        region,
         GEOMAD_DATASET_ID,
         SOURCE_COOP_PREFIX_GEOMAD if _is_source_coop else None,
         overwrite,

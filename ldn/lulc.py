@@ -46,12 +46,12 @@ from ldn.utils import (
     SENSOR,
     SOURCE_COOP_BUCKET,
     SOURCE_COOP_PREFIX_LULC,
-    SOURCE_COOP_URL,
     LdnError,
     get_public_url_base,
     get_stac_geoparquet_key,
     get_stac_geoparquet_url,
     is_bucket_source_coop,
+    lulc_key,
     parse_tile_id,
 )
 
@@ -91,7 +91,6 @@ class GeomadSearcher(Searcher):
             gap_fill_years: Years either side of year to also search, 0 for none.
         """
         super().__init__()
-        # The region's own index (e.g. 'dep_ls_geomad'), in any bucket.
         key = get_stac_geoparquet_key(geomad_bucket, region, sensor, GEOMAD_DATASET_ID, geomad_version)
         self._url = get_stac_geoparquet_url(geomad_bucket, key)
         grid = get_gridspec(region)
@@ -431,12 +430,6 @@ def _add_lulc_stac_metadata(item: Item, model_path: str, nodata_value: int) -> N
             asset.title = f"Probability of {classes_flipped[int(name.removeprefix('probability_'))]} (%)"
 
 
-# Models are at the root of the Source.Coop LULC product, for both regions (written by notebooks/1_Train_Model.ipynb).
-DEFAULT_MODEL_PATH = (
-    f"{SOURCE_COOP_URL}/{SOURCE_COOP_PREFIX_LULC}/models/{MODEL_VERSION}/lulc_random_forest_model.joblib"
-)
-
-
 def run_classify_task(
     tile_id: Annotated[str, typer.Option(help="Tile ID to classify LULC for, e.g. '136_142'.")],
     year: Annotated[str, typer.Option(help="Year to classify LULC for.")],
@@ -452,7 +445,13 @@ def run_classify_task(
     ] = GEOMAD_VERSION,
     geomad_bucket: Annotated[str, typer.Option(help="S3 bucket for GeoMAD data.")] = SOURCE_COOP_BUCKET,
     output_bucket: Annotated[str, typer.Option(help="S3 bucket to write LULC data to.")] = SOURCE_COOP_BUCKET,
-    model_path: Annotated[str, typer.Option(help="Model to use for LULC classification.")] = DEFAULT_MODEL_PATH,
+    model_path: Annotated[
+        str,
+        typer.Option(help="Path or URL of the model. Defaults to the latest model (MODEL_VERSION) on Source.Coop."),
+    ] = (
+        f"{get_public_url_base(SOURCE_COOP_BUCKET)}/"
+        f"{lulc_key(SOURCE_COOP_BUCKET, f'models/{MODEL_VERSION}/lulc_random_forest_model.joblib')}"
+    ),
     decimated: Annotated[bool, typer.Option(help="Lower resolution data for faster processing/testing.")] = False,
     integration_test: Annotated[
         bool, typer.Option(help="Integration test mode: use decimated data for faster processing.")
@@ -547,7 +546,7 @@ def run_classify_task(
         year,
         version,
         output_bucket,
-        region,  # LULC output is written under the region's prefix (e.g. 'dep_ls_lulc').
+        region,
         LULC_DATASET_ID,
         SOURCE_COOP_PREFIX_LULC if _is_source_coop else None,
         overwrite,

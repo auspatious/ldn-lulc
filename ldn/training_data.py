@@ -40,7 +40,6 @@ from ldn.typology import cci_lc_map, io_map, world_cover_map
 from ldn.utils import (
     CLASS_ATTR,
     GEOMAD_VERSION,
-    LULC_DATASET_ID,
     LULC_NODATA,
     SENSOR,
     SOURCE_COOP_BUCKET,
@@ -50,9 +49,8 @@ from ldn.utils import (
     LdnError,
     get_analysis_epsg,
     get_public_url_base,
-    is_bucket_source_coop,
+    lulc_key,
     parse_tile_id,
-    source_coop_prefix,
     standardise_class,
 )
 
@@ -790,7 +788,7 @@ def generate_training_data(
 ):
     """Generate training or test data for LULC classification.
     Read GeoMAD from any bucket, and write the data to the root of the LULC product in the output bucket (e.g.
-    'auspatious/lulc-sids/training_data/'), since it is for the model of both regions. Only use the Source.Coop
+    'auspatious/lulc-sids/training_data/'), since it is for the model of both regions. Recommend to use the Source.Coop
     bucket for the output.
     """
     country_of_interest = {country_name: country_code}
@@ -832,10 +830,8 @@ def generate_training_data(
     # Zero padded indexes
     tile_prefix = f"{data_dir}/{data_version}/{region}/{tile_id_x:03d}/{tile_id_y:03d}"
     file_prefix = f"{tile_prefix}/{year}/samples"
-    # Training and test data are for the model of both regions, so they are at the root of the LULC product
-    # ('auspatious/lulc-sids/' on Source.Coop, the only bucket they should be written to).
-    output_prefix = f"{source_coop_prefix(LULC_DATASET_ID)}/" if is_bucket_source_coop(output_bucket) else ""
-    output_key = f"{output_prefix}{file_prefix}.csv"
+    # Training and test data are for the model of both regions, so they are at the root of the LULC product.
+    output_key = lulc_key(output_bucket, f"{file_prefix}.csv")
 
     if not overwrite:
         logger.info(f"Overwrite is False, checking if object exists at s3://{output_bucket}/{output_key}")
@@ -849,7 +845,7 @@ def generate_training_data(
         logger.info("Overwrite is True, proceeding with processing.")
 
     # Other years use the ANCHOR_YEAR agreement as a vote, so only make them for tiles that have ANCHOR_YEAR samples.
-    anchor_key = f"{output_prefix}{tile_prefix}/{ANCHOR_YEAR}/samples.csv"
+    anchor_key = lulc_key(output_bucket, f"{tile_prefix}/{ANCHOR_YEAR}/samples.csv")
     if year != ANCHOR_YEAR and not object_exists(output_bucket, anchor_key):
         raise LdnError(f"No {ANCHOR_YEAR} samples at s3://{output_bucket}/{anchor_key}. Generate {ANCHOR_YEAR} first.")
 
