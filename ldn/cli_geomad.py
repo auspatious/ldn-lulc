@@ -261,17 +261,6 @@ def run(
                 providers=stac_providers(GEOMAD_DATASET_ID, _is_source_coop),
                 collection_id=collection_id(bucket, sensor, GEOMAD_DATASET_ID),
                 collection_url=collection_url(bucket, sensor, GEOMAD_DATASET_ID, collection_url_root),
-                processing_software=[
-                    "ldn",
-                    "dep-tools",
-                    "datacube-compute",
-                    "odc-stac",
-                    "odc-geo",
-                    "rasterio",  # TODO: Remove this now?
-                    "gdal",
-                    "numpy",
-                    "xarray",
-                ],
                 logger=logger,
                 writer=writer,
                 stac_creator=stac_creator,

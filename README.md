@@ -57,13 +57,16 @@ One STAC item JSON file contains all the outputs for a tile and year. For exampl
 
 Each item records its provenance, so it describes itself without a collection:
 
-- [Processing extension](https://github.com/stac-extensions/processing): `processing:version` (the ldn version),
-  `processing:software` (the exact package versions, and the commit for git dependencies) and `processing:datetime` (UTC).
+- [Processing extension](https://github.com/stac-extensions/processing), added by dep-tools: `processing:software`
+  (this repository at its commit, the Docker image and tag, and the dep-tools version), `processing:version` (the image
+  tag), `processing:datetime` (UTC) and a `processing-software` link to the code. They come from the `IMAGE_TAG`,
+  `COMMIT` and `IMAGE_REPO` environment variables set in the Docker image, so local runs only record dep-tools.
 - Providers: Digital Earth Pacific (processor, and host when the data is not on Source Cooperative), Source Cooperative
   (host), Auspatious (processor, with `processing:facility`, level and lineage), USGS and NASA.
+- A `source-items` asset: a stac-geoparquet file next to the item, written by dep-tools, with every input item that
+  was used. For GeoMAD, these are the Landsat scenes. For LULC, these are the GeoMAD items of the tile and its
+  neighbours, for the year and for each year used to fill gaps.
 - Links:
-  - `derived_from` to each input item that was used. For GeoMAD, these are the Landsat scenes. For LULC, these are the
-    GeoMAD items of the tile and its neighbours, for the year and for each year used to fill gaps.
   - The LULC model.
   - The [visualisation](https://auspatious.github.io/ldn-lulc).
 - LULC only: the [classification extension](https://github.com/stac-extensions/classification) on the `classification`
@@ -790,8 +793,8 @@ The action versions are pinned to full 40-character commit SHAs, not tags, for s
 
 The Docker image installs the dependencies with `uv sync --locked`. Thus the build fails if `uv.lock` does not agree
 with `pyproject.toml`. Run `uv lock` after you change the dependencies or the version. The git dependencies
-(`dep-tools` and `datacube-compute`) are pinned to commits in `[tool.uv.sources]`. STAC items record the installed
-commit in `processing:software`.
+(`dep-tools` and `datacube-compute`) are pinned to a tag or commit in `[tool.uv.sources]`. STAC items record the image
+in `processing:software`, and the image's `uv.lock` has every package version.
 
 ### Releasing
 

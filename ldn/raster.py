@@ -1,15 +1,11 @@
-import json
 import logging
 from collections.abc import Callable
-from datetime import UTC, datetime
-from importlib.metadata import distribution
 from itertools import groupby
 from typing import Literal
 
 import numpy as np
 import xarray as xr
 from affine import Affine
-from antimeridian import fix_shape
 from dep_tools.aws import BaseClient, object_exists
 from dep_tools.loaders import StacLoader
 from dep_tools.namers import S3ItemPath
@@ -27,7 +23,6 @@ from odc.stac import load as stac_load
 from planetary_computer import sign_url
 from pystac import Item, ItemCollection, Link, Provider, ProviderRole
 from pystac.extensions.projection import ProjectionExtension
-from pystac.utils import datetime_to_str
 from pystac_client import Client as PyStacClient
 from scipy.ndimage import uniform_filter
 from shapely.geometry import box, shape
@@ -545,50 +540,6 @@ def build_pipeline_components(
     return itempath, stac_creator, writer
 
 
-def _antimeridian_safe_bbox(area: GeoBox, fallback_bbox: list[float]) -> list[float]:
-    """Return a STAC-correct bbox for a tile, fixing antimeridian-crossing cases.
-
-    rio_stac derives the STAC bbox from the raster's own reprojected corners,
-    which for a tile crossing the antimeridian collapses to a near-global
-    (-180, 180) box instead of the STAC-recommended [east_edge, ymin,
-    west_edge, ymax] form (bbox[0] > bbox[2]). `bbox_across_180` already knows
-    how to split such a tile into two non-crossing halves; here we just glue
-    the outer edges of those halves back into one antimeridian-flipped bbox.
-    """
-    halves = bbox_across_180(area)
-    if not isinstance(halves, tuple):
-        return fallback_bbox
-    east_bbox, west_bbox = halves
-    return [
-        east_bbox[0],
-        min(east_bbox[1], west_bbox[1]),
-        west_bbox[2],
-        max(east_bbox[3], west_bbox[3]),
-    ]
-
-
-def _antimeridian_safe_geometry(area: GeoBox, geometry: dict) -> dict:
-    """Split a STAC geometry at the antimeridian, only if the area crosses it.
-
-    antimeridian.fix_shape mangles small polygons next to the antimeridian that don't cross it (e.g. the 5 x 5 pixel
-    integration test corner of tile 066_020 raises "Too few points in geometry component"), so it's only applied to
-    areas that cross.
-
-    Args:
-        area: The tile or test area the geometry covers.
-        geometry: GeoJSON geometry from rio_stac.
-
-    Returns:
-        A GeoJSON MultiPolygon split at the antimeridian if the area crosses it, otherwise the geometry unchanged.
-    """
-    return fix_shape(geometry) if isinstance(bbox_across_180(area), tuple) else geometry
-
-
-# TODO: Use pystac's processing extension (and validate items with it) once the extension is supported by pystac
-# https://github.com/stac-extensions/processing
-# https://github.com/stac-utils/pystac/pull/1589
-# https://github.com/stac-utils/pystac/pull/1785
-PROCESSING_EXTENSION = "https://stac-extensions.github.io/processing/v1.3.0/schema.json"
 # Processing was done by Auspatious on Digital Earth Pacific infrastructure.
 PROCESSING_FACILITY = "Digital Earth Pacific"
 
@@ -665,40 +616,6 @@ def stac_providers(dataset: Literal["geomad", "lulc"], source_coop: bool) -> lis
     ]
 
 
-def _installed_version(name: str) -> str:
-    """Return the installed version of a package, with the commit appended if it was installed from git.
-
-    Args:
-        name: Installed package name.
-
-    Returns:
-        Version string, e.g. "2.5.2" or "0.5.4+fb8667b40bff46caf34193fe522b35f607020196".
-    """
-    dist = distribution(name)
-    direct_url = json.loads(dist.read_text("direct_url.json") or "{}")
-    commit = direct_url.get("vcs_info", {}).get("commit_id")
-    return f"{dist.version}+{commit}" if commit else dist.version
-
-
-def _add_processing_extension(item: Item, software: list[str], providers: list[Provider]) -> None:
-    """Add processing extension fields and providers to a STAC item in place.
-
-    Records the ldn version (processing:version), software versions, the processing datetime in UTC, and the
-    providers (see stac_providers).
-
-    Args:
-        item: STAC item to update.
-        software: Installed package names whose versions are recorded in `processing:software`.
-        providers: STAC providers, from stac_providers.
-    """
-    if PROCESSING_EXTENSION not in item.stac_extensions:
-        item.stac_extensions.append(PROCESSING_EXTENSION)
-    item.properties["processing:version"] = _installed_version("ldn")
-    item.properties["processing:software"] = {name: _installed_version(name) for name in software}
-    item.properties["processing:datetime"] = datetime_to_str(datetime.now(UTC))
-    item.common_metadata.providers = providers
-
-
 # Shared by both GeoMAD creation and LULC classification tasks.
 class AwsStacTask(AreaTask):
     """Area task with search + STAC creation/writing for AWS workflows."""
@@ -711,7 +628,6 @@ class AwsStacTask(AreaTask):
         searcher: Searcher,
         loader: StacLoader,
         processor: Processor,
-        processing_software: list[str],
         providers: list[Provider],
         writer: AwsDsCogWriter,
         stac_creator: StacCreator,
@@ -724,7 +640,6 @@ class AwsStacTask(AreaTask):
         super().__init__(id, area, loader, processor, writer, logger)
         self.id = id
         self.searcher = searcher
-        self.processing_software = processing_software
         self.providers = providers
         self.update_item = update_item
         self.used_items = used_items
@@ -742,23 +657,19 @@ class AwsStacTask(AreaTask):
         output_data = self.processor.process(input_data)
         paths = self.writer.write(output_data, self.id)
 
-        stac_item = self.stac_creator.process(output_data, self.id)
+        # Lineage: the input items used (Landsat scenes for GeoMAD, GeoMAD items for LULC), written by dep-tools as a
+        # stac-geoparquet source-items asset. Only the processor knows which items it used. dep-tools also adds the
+        # processing extension fields (from the IMAGE_TAG, COMMIT and IMAGE_REPO env vars) and the antimeridian-safe
+        # bbox and geometry.
+        used = items if self.used_items is None else self.used_items(items)
+        stac_item = self.stac_creator.process(output_data, self.id, source_items=used)
         # The bucket's collection (e.g. 'ls_geomad' for both regions on Source.Coop), not the one dep-tools names after
         # the item's prefix (e.g. 'dep_ls_geomad').
         stac_item.collection_id = self.collection_id
         stac_item.remove_links("collection")
         stac_item.add_link(Link("collection", self.collection_url, media_type="application/json"))
-        stac_item.bbox = _antimeridian_safe_bbox(self.area, stac_item.bbox)
-        stac_item.geometry = _antimeridian_safe_geometry(self.area, stac_item.geometry)
-        _add_processing_extension(stac_item, self.processing_software, self.providers)
+        stac_item.common_metadata.providers = self.providers
         stac_item.add_link(visualisation_link())
-        # Link to the input items used (Landsat scenes for GeoMAD, GeoMAD items for LULC). Called after processing,
-        # because only the processor knows which items it used.
-        used = items if self.used_items is None else self.used_items(items)
-        input_hrefs = [href for item in used if (href := item.get_self_href())]
-        stac_item.add_links(
-            [Link(rel="derived_from", target=href, media_type="application/geo+json") for href in input_hrefs]
-        )
         if self.update_item is not None:
             self.update_item(stac_item)
         self.stac_writer.write(stac_item, self.id)
