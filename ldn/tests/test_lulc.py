@@ -42,6 +42,7 @@ class TestGeomadSearcher:
         assert set(searcher._other_ids) == expected
 
     def test_gap_fill_years_add_the_same_tiles_for_each_year(self):
+        """Gap filling 2 years searches the 9 tiles for each of the 5 years."""
         searcher = GeomadSearcher("dep-public-staging", "pacific", "ls", "0-2-1", "2020", (58, 43), 2)
         assert searcher._item_id == "dep_ls_geomad_058_043_2020"
         assert len(searcher._other_ids) == 9 * 5 - 1
@@ -53,6 +54,7 @@ class TestGeomadSearcher:
         return Item(id=item_id, geometry=None, bbox=None, datetime=datetime(2020, 6, 30), properties={}).to_dict()
 
     def test_tile_item_first_and_missing_neighbours_skipped(self):
+        """The tile's own item comes first, and neighbours that weren't found are left out."""
         searcher = GeomadSearcher("dep-public-staging", "pacific", "ls", "0-2-1", "2020", (58, 43), 0)
         neighbour = "dep_ls_geomad_057_043_2020"
         with patch("ldn.lulc.search_sync", return_value=[self._doc(neighbour), self._doc(searcher._item_id)]):
@@ -67,6 +69,7 @@ class TestGeomadSearcher:
         search_sync.assert_called_once()
 
     def test_missing_tile_item_raises(self):
+        """The tile's own item is required."""
         searcher = GeomadSearcher("dep-public-staging", "pacific", "ls", "0-2-1", "2020", (58, 43), 0)
         with (
             patch("ldn.lulc.search_sync", return_value=[self._doc("dep_ls_geomad_057_043_2020")]),
@@ -165,11 +168,13 @@ class TestDoPredictionFeatureCheck:
         return xr.Dataset({name: (("y", "x"), np.zeros((2, 2), dtype=np.float32)) for name in names})
 
     def test_matching_features_predict(self, model):
+        """Features match the model's in any order."""
         classification, _ = do_prediction(self._features("b", "a"), model, 0, 255)
         assert classification.shape == (2, 2)
 
     @pytest.mark.parametrize("names,message", [(("a",), "Missing: \\['b'\\]"), (("a", "b", "c"), "extra: \\['c'\\]")])
     def test_missing_or_extra_features_raise(self, model, names, message):
+        """Features must be exactly the model's."""
         with pytest.raises(LdnError, match=message):
             do_prediction(self._features(*names), model, 0, 255)
 
