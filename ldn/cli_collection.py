@@ -8,17 +8,22 @@ from dep_tools.stac_utils import PROCESSING_SCHEMA
 from pystac import (
     Collection,
     Extent,
+    ItemAssetDefinition,
     ItemCollection,
+    MediaType,
     SpatialExtent,
     Summaries,
     TemporalExtent,
 )
+from pystac.extensions.classification import ClassificationExtension
 from shapely import box, unary_union
 
 from ldn.aws import s3_client
 from ldn.raster import MAD_BANDS, REFLECTANCE_BANDS, stac_providers, visualisation_link
+from ldn.typology import classes_flipped, stac_classes
 from ldn.utils import (
     GEOMAD_VERSION,
+    LULC_NODATA,
     LULC_VERSION,
     SENSOR,
     LdnError,
@@ -40,6 +45,7 @@ def _run_create_collection(dataset: Literal["geomad", "lulc"], extent: Extent, c
     """Create a STAC Collection for the GeoMAD or LULC dataset, hosted on Source.Coop.
 
     Args:
+        dataset: Which dataset, 'geomad' or 'lulc'.
         extent (Extent): The spatial and temporal extent of the collection.
         collection_id (str): The collection ID, e.g. 'ls_geomad'.
 
@@ -97,13 +103,36 @@ def _run_create_collection(dataset: Literal["geomad", "lulc"], extent: Extent, c
                 },
             ),
         )
-    else:
-        # TODO: Make a collection for LULC.
-        # TODO: Add classification and processing STAC extensions for LULC.
-        # TODO: Fields shared by every item (e.g. providers, classification:classes, the model link) could move to the
-        # collection (item_assets for asset fields) instead of being repeated in each item, if items don't need to
-        # describe themselves without a collection.
-        raise NotImplementedError(f"Collection for dataset '{dataset}' is not implemented yet.")
+    # Items repeat their classes and asset titles (see ldn.lulc._add_lulc_stac_metadata), so they describe themselves
+    # without the collection. item_assets describes them for the whole collection.
+    classification = ItemAssetDefinition.create(
+        title="Land use/land cover class",
+        description=None,
+        media_type=MediaType.COG,
+        roles=["data"],
+        extra_fields={"classification:classes": [c.to_dict() for c in stac_classes(LULC_NODATA)]},
+    )
+    probabilities = {
+        f"probability_{value}": ItemAssetDefinition.create(
+            title=f"Probability of {label} (%)", description=None, media_type=MediaType.COG, roles=["data"]
+        )
+        for value, label in classes_flipped.items()
+        if value != LULC_NODATA
+    }
+    collection = Collection(
+        id=collection_id,
+        description="Annual land use/land cover classification of Landsat GeoMAD over Small Island Developing States, "
+        "with the probability of each class.",
+        title="Landsat Land Use/Land Cover",
+        extent=extent,
+        license="CC-BY-4.0",
+        keywords=["Landsat", "Land use", "Land cover", "Small Island Developing States"],
+        stac_extensions=[PROCESSING_SCHEMA, ClassificationExtension.get_schema_uri()],
+        providers=stac_providers(dataset, source_coop=True),
+        summaries=Summaries({"gsd": [30], "platform": ["landsat-5", "landsat-7", "landsat-8", "landsat-9"]}),
+    )
+    collection.item_assets = {"classification": classification, **probabilities}
+    return collection
 
 
 def calc_stac_extent(item_collection: ItemCollection) -> Extent:
