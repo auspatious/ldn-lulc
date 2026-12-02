@@ -50,7 +50,7 @@ from ldn.utils import (
     collection_id,
     collection_key,
     collection_url,
-    get_public_url_base,
+    get_pathstyle_url_base,
     get_stac_geoparquet_key,
     get_stac_geoparquet_url,
     is_bucket_source_coop,
@@ -454,7 +454,9 @@ def run_classify_task(
         str,
         typer.Option(help="Path or URL of the model. Defaults to the latest model (MODEL_VERSION) on Source.Coop."),
     ] = (
-        f"{get_public_url_base(SOURCE_COOP_BUCKET)}/"
+        # Path-style S3, not data.source.coop: each task downloads the ~650 MB model, which is faster from S3 in the
+        # same region than through Source.Coop's proxy.
+        f"{get_pathstyle_url_base(SOURCE_COOP_BUCKET)}/"
         f"{collection_key(SOURCE_COOP_BUCKET, SENSOR, LULC_DATASET_ID, f'models/{MODEL_VERSION}')}"
         "/lulc_random_forest_model.joblib"
     ),
