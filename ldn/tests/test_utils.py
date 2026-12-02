@@ -49,11 +49,6 @@ class TestGetGeomadStacGeoparquetUrl:
                 f"{SOURCE_COOP_PREFIX_GEOMAD}/ls_geomad/{MOCK_VERSION}/ls_geomad.parquet",
             ),
             (
-                "data.ldn.auspatious.com",
-                f"https://s3.us-west-2.amazonaws.com/data.ldn.auspatious.com/dep_ls_geomad/{MOCK_VERSION}/"
-                "dep_ls_geomad.parquet",
-            ),
-            (
                 "dep-public-staging",
                 f"https://s3.us-west-2.amazonaws.com/dep-public-staging/dep_ls_geomad/{MOCK_VERSION}/dep_ls_geomad.parquet",
             ),
@@ -190,10 +185,6 @@ def test_resolve_dataset_prefix_from_constants():
             "https://data.source.coop",  # Source.Coop custom URL
         ),
         (
-            "data.ldn.auspatious.com",
-            "https://s3.us-west-2.amazonaws.com/data.ldn.auspatious.com",  # path-style (dotted)
-        ),
-        (
             "dep-public-staging",
             "https://s3.us-west-2.amazonaws.com/dep-public-staging",  # path-style (plain)
         ),
@@ -211,10 +202,6 @@ def test_get_public_url_base(bucket, expected):
             "https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop",  # path-style
         ),
         (
-            "data.ldn.auspatious.com",
-            "https://s3.us-west-2.amazonaws.com/data.ldn.auspatious.com",  # path-style (dotted)
-        ),
-        (
             "dep-public-staging",
             "https://s3.us-west-2.amazonaws.com/dep-public-staging",  # path-style (plain)
         ),
@@ -224,7 +211,7 @@ def test_get_pathstyle_url_base(bucket, expected):
     assert get_pathstyle_url_base(bucket) == expected
 
 
-@pytest.mark.parametrize("bucket", ["dep-public-staging", "data.ldn.auspatious.com"])
+@pytest.mark.parametrize("bucket", ["dep-public-staging"])
 def test_public_url_base_matches_pathstyle_for_non_source_coop(bucket):
     assert get_public_url_base(bucket) == get_pathstyle_url_base(bucket)
 

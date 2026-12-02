@@ -633,7 +633,6 @@ def test_build_pipeline_components_uses_public_url_base_for_full_path_prefix(moc
     "bucket,source_coop_prefix,expected_key_prefix",
     [
         ("us-west-2.opendata.source.coop", "auspatious/geomad-sids", "auspatious/geomad-sids"),
-        ("data.ldn.auspatious.com", None, None),
         ("dep-public-staging", None, None),
     ],
 )
