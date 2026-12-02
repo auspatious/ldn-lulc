@@ -4,6 +4,15 @@ import boto3
 import pytest
 from moto import mock_aws
 
+from ldn.raster import PROVENANCE_ENV_VARS
+
+
+@pytest.fixture(autouse=True)
+def provenance_env(monkeypatch):
+    """The image provenance that GeoMAD and LULC runs require, as the Docker image sets it."""
+    for name in PROVENANCE_ENV_VARS:
+        monkeypatch.setenv(name, "test")
+
 
 @pytest.fixture
 def s3(monkeypatch):

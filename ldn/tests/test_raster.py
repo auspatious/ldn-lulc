@@ -476,6 +476,13 @@ def test_build_pipeline_components_item_url(bucket, source_coop_prefix, url):
     assert itempath.stac_path(TILE, absolute=True) == url
 
 
+def test_build_pipeline_components_requires_provenance(monkeypatch):
+    """Runs raise without the image provenance, so no STAC item is written without it."""
+    monkeypatch.delenv("COMMIT")
+    with pytest.raises(LdnError, match="COMMIT not set"):
+        _build("dep-public-staging", None, overwrite=True)
+
+
 @pytest.mark.parametrize("exists,overwrite,skipped", [(True, False, True), (True, True, False), (False, False, False)])
 def test_build_pipeline_components_skips_existing_unless_overwrite(exists, overwrite, skipped):
     """None (skip) only when the STAC item exists and overwrite is off."""

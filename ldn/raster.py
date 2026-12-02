@@ -1,4 +1,5 @@
 import logging
+import os
 from collections.abc import Callable
 from itertools import groupby
 from typing import Literal
@@ -483,6 +484,10 @@ class PrefixedS3ItemPath(S3ItemPath):
         )
 
 
+# Set in the Docker image (see the Dockerfile), and locally in .env.
+PROVENANCE_ENV_VARS = ["IMAGE_TAG", "COMMIT", "IMAGE_REPO"]
+
+
 # A shared function to create tasks for Geomad and Classification.
 def build_pipeline_components(
     tile_id_tuple: tuple[int, int],
@@ -500,7 +505,16 @@ def build_pipeline_components(
     """Build shared pipeline components for GeoMAD and classify tasks.
 
     Returns None if the item already exists and overwrite is False.
+
+    Raises:
+        LdnError: If any of PROVENANCE_ENV_VARS isn't set.
     """
+    # dep-tools records these in each STAC item's processing:software and processing:version.
+    if missing := [name for name in PROVENANCE_ENV_VARS if not os.environ.get(name)]:
+        raise LdnError(
+            f"{', '.join(missing)} not set, so the STAC items wouldn't record the code that made them. The Docker "
+            "image sets them. Locally, set them in .env (see .env.example)."
+        )
     full_path_prefix = get_public_url_base(bucket)
 
     itempath = PrefixedS3ItemPath(
