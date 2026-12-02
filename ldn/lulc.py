@@ -416,6 +416,11 @@ def _add_lulc_stac_metadata(item: Item, model_path: str, nodata_value: int) -> N
         )
     )
     item.assets["classification"].title = "Land use/land cover class"
+    item.assets["gap_filled"].title = "Gap filled from year"
+    item.assets["gap_filled"].description = (
+        "Offset in years from the classified year that a nodata pixel was filled from, e.g. -1 for the year before. "
+        "0 where the pixel wasn't filled."
+    )
     ClassificationExtension.ext(item.assets["classification"], add_if_missing=True).classes = stac_classes(nodata_value)
     for name, asset in item.assets.items():
         if name.startswith("probability_"):
@@ -423,8 +428,7 @@ def _add_lulc_stac_metadata(item: Item, model_path: str, nodata_value: int) -> N
 
 
 DEFAULT_MODEL_PATH = (
-    "https://dep-public-staging.s3.us-west-2.amazonaws.com/"
-    "dep_ls_lulc/models/0-1-1/2020/lulc_random_forest_model_2020.joblib"
+    "https://dep-public-staging.s3.us-west-2.amazonaws.com/dep_ls_lulc/models/0-2-2/lulc_random_forest_model.joblib"
 )
 
 

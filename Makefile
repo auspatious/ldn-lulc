@@ -65,29 +65,21 @@ print-tasks-test-dep-staging:
 		--bucket $(DEP_STAGING_BUCKET);
 
 
-# To test Antimeridian, use Pacific tiles:
-# 065_020 (just before the antimeridian)
-# 066_020 (crosses the antimeridian)
-# 067_020 (just after the antimeridian)
 geomad-test-dep-staging:
-	for col in 064 065 066 067; do \
-		for row in 020 021 022; do \
-			ldn geomad run \
-				--tile-id $${col}_$${row} \
-				--region pacific \
-				--year 2025 \
-				--version 0-3-1-test \
-				--collection-url-root="https://stac.staging.digitalearthpacific.io/collections" \
-				--decimated \
-				--bucket $(DEP_STAGING_BUCKET) \
-				--no-overwrite; \
-		done; \
-	done;
+	ldn geomad run \
+		--tile-id 064_020 \
+		--region pacific \
+		--year 2025 \
+		--version 0-3-1-test-12-2 \
+		--collection-url-root="https://stac.staging.digitalearthpacific.io/collections" \
+		--decimated \
+		--bucket $(DEP_STAGING_BUCKET) \
+		--no-overwrite;
 
 index-geomad-test-dep-staging:
 	ldn index-to-stac-geoparquet \
 	--dataset geomad \
-	--geomad-version 0-3-1-test \
+	--geomad-version 0-3-1-test-12-2 \
 	--single-region \
 	--product-owner dep \
 	--bucket $(DEP_STAGING_BUCKET);
@@ -96,12 +88,37 @@ index-geomad-test-dep-staging:
 collection-geomad-test-dep-staging:
 	ldn collection create-collection \
 	--dataset geomad \
-	--geomad-version 0-3-1-test \
+	--geomad-version 0-3-1-test-12-2 \
 	--url-root="https://stac.staging.digitalearthpacific.io" \
 	--single-region \
 	--product-owner dep \
 	--bucket $(DEP_STAGING_BUCKET) \
 	--has-stac-api;
+
+# Classifies the GeoMAD test tile above, after its index is made.
+lulc-test-dep-staging:
+	ldn lulc run \
+		--tile-id 064_020 \
+		--region pacific \
+		--year 2025 \
+		--version 0-2-2-test-12-2 \
+		--geomad-version 0-3-1-test-12-2 \
+		--geomad-bucket $(DEP_STAGING_BUCKET) \
+		--single-region-geomad \
+		--product-owner dep \
+		--output-bucket $(DEP_STAGING_BUCKET) \
+		--model-path "/Users/wj/Projects/ldn-lulc/ldn-lulc/ldn/models/0-2-2/lulc_random_forest_model.joblib" \
+		--collection-url-root="https://stac.staging.digitalearthpacific.io/collections" \
+		--decimated \
+		--no-overwrite;
+
+index-lulc-test-dep-staging-single:
+	ldn index-to-stac-geoparquet \
+	--dataset lulc \
+	--lulc-version 0-2-2-test-12-2 \
+	--single-region \
+	--product-owner dep \
+	--bucket $(DEP_STAGING_BUCKET);
 
 
 #### Training Data

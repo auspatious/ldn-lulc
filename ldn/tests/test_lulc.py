@@ -193,15 +193,16 @@ class TestDoPredictionFeatureCheck:
 def test_add_lulc_stac_metadata():
     """Model link, classification classes and asset titles are added, with nodata using the output nodata value."""
     item = Item(id="t", geometry=None, bbox=None, datetime=datetime(2020, 1, 1), properties={})
-    for name in ["classification", "probability_1", "probability_5"]:
+    for name in ["classification", "probability_1", "probability_5", "gap_filled"]:
         item.add_asset(name, Asset(href=f"{name}.tif"))
-    model_path = "https://example.com/dep_ls_lulc/models/0-2-0/lulc_random_forest_model.joblib"
+    model_path = "https://example.com/dep_ls_lulc/models/0-2-2/lulc_random_forest_model.joblib"
     _add_lulc_stac_metadata(item, model_path, nodata_value=0)
 
     model_link = item.get_single_link("related")
-    assert (model_link.href, model_link.title) == (model_path, "LULC classification model 0-2-0")
+    assert (model_link.href, model_link.title) == (model_path, "LULC classification model 0-2-2")
     assert item.assets["probability_1"].title == "Probability of Tree cover (%)"
     assert item.assets["probability_5"].title == "Probability of Built-up (%)"
+    assert item.assets["gap_filled"].title == "Gap filled from year"
     assert ClassificationExtension.get_schema_uri() in item.stac_extensions
     classes = {c.name: c for c in ClassificationExtension.ext(item.assets["classification"]).classes}
     assert len(classes) == 8
