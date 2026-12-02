@@ -545,13 +545,95 @@ The bucket decides which regions it holds, and where `index-to-stac-geoparquet` 
 
 **4. Get AWS access**
 
-See [DEP's AWS SSO docs](https://github.com/digitalearthpacific/internal-documentation/blob/main/technical/1-systems-access.md).
+Where each run writes:
+
+| Where | GeoMAD | LULC |
+|---|---|---|
+| Local (manual end-to-end tests) | DEP staging, Source.Coop | DEP staging, Source.Coop |
+| Argo | DEP staging, DEP production, Source.Coop | DEP staging, DEP production, Source.Coop |
+
+Each run uses one AWS identity, from the standard AWS credentials chain: an SSO profile locally (`AWS_PROFILE`), and the
+workflow's service account in Argo. No other credentials or endpoints are set.
+
+Locally, for DEP staging, use an SSO profile for the DEP staging account (see
+[DEP's AWS SSO docs](https://github.com/digitalearthpacific/internal-documentation/blob/main/technical/1-systems-access.md)):
 
 ```bash
 aws configure sso --profile <profile_name>
 aws sso login --profile <profile_name>
 export AWS_PROFILE=<profile_name>
+aws sts get-caller-identity  # Check which identity will write.
 ```
+
+In Argo, each workflow template sets its service account (`serviceAccountName`), which must match its bucket:
+`public-bucket-writer` for DEP staging (`dep-public-staging`), and `open-data-bucket-writer` for DEP production
+(`dep-public-data`) and Source.Coop (`us-west-2.opendata.source.coop`).
+
+Source.Coop's bucket policy trusts one role, `svc-data-writer-auspatious-source-coop` in the DEP staging account, which
+Argo uses. Locally, assume the same role, so local runs use the same identity and write path as Argo. Its trust policy
+allows the SSO roles of the people who run end-to-end tests. Add a profile to `~/.aws/config`:
+
+```ini
+[profile sc-writer]
+source_profile = <DEP staging SSO profile>
+role_arn = arn:aws:iam::381491873269:role/svc-data-writer-auspatious-source-coop
+region = us-west-2
+```
+
+```bash
+aws sso login --profile <DEP staging SSO profile>
+export AWS_PROFILE=sc-writer
+aws sts get-caller-identity  # Should show the assumed svc-data-writer-auspatious-source-coop role.
+```
+
+This is a production write credential: only use it with a throwaway version, and unset `AWS_PROFILE` afterwards.
+
+Source.Coop's S3 proxy and its temporary credentials aren't supported: they need a different bucket name, key prefix
+and region, the proxy doesn't support all the S3 requests ldn makes, and they can't read Landsat.
+
+What each run reads:
+
+- GeoMAD reads Landsat from the `usgs-landsat` bucket, which is requester pays: it needs AWS credentials, and the
+  transfer is billed to the run's AWS account.
+- LULC reads GeoMAD (its STAC-Geoparquet index and COGs) over public https, from any bucket, including Source.Coop.
+  It reads the DEM from Planetary Computer (signed URLs) and the model over https. None of these need AWS
+  credentials, so LULC can read Source.Coop GeoMAD while writing to DEP staging.
+
+Writing to Source.Coop differs from DEP staging in:
+
+1. The identity and bucket policy.
+2. The key prefix (`auspatious/geomad-sids/` or `auspatious/lulc-sids/`) and public URLs (`https://data.source.coop`),
+   which are covered by unit tests.
+3. Reading the new COGs back through `https://data.source.coop`, Source.Coop's public proxy: dep-tools opens each COG
+   it wrote through its public URL to make the STAC item.
+4. A HeadBucket request, made by dep-tools before writing each tile's `source-items` file, which needs
+   `s3:ListBucket` on the bucket.
+
+Everything else is the same code, so test it against DEP staging first. A local run to Source.Coop with the
+`sc-writer` profile also tests 1, 3 and 4.
+
+Local end-to-end tests run decimated 2020 tiles with a throwaway version (`e2e-$USER`) through GeoMAD, its index, LULC
+and its index. Against DEP staging, with `AWS_PROFILE` set to your DEP staging SSO profile:
+
+```bash
+make e2e-dep-staging
+make e2e-dep-staging-clean  # Delete the throwaway version.
+```
+
+Check that the STAC items, COGs, `source-items` files and indexes open from their public URLs before cleaning up.
+Override `E2E_VERSION`, `E2E_PACIFIC_TILE` or `E2E_NON_PACIFIC_TILE` as needed, e.g. `make e2e-dep-staging E2E_VERSION=e2e-test-2`.
+
+The same test against Source.Coop, with `AWS_PROFILE=sc-writer`. It also runs the non-Pacific tile (`119_126`), because
+Source.Coop's index needs items in both regions:
+
+```bash
+make e2e-source-coop
+make e2e-source-coop E2E_OVERWRITE=--overwrite  # Run again over the outputs.
+make e2e-source-coop-clean  # Delete the throwaway version.
+```
+
+After the `--overwrite` run, check that the STAC items' raster info matches the new COGs (3 above). Don't run
+`collection create` with a throwaway version: its key has no version, so it would overwrite the live collection.
 
 **5. Run the CLI tool**
 
