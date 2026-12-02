@@ -297,7 +297,8 @@ def index_to_stac_geoparquet(
     docs_per_prefix: dict[str, list[dict]] = {}
     for prefix in prefixes_to_index:
         logger.info(f"Listing STAC items for {prefix}")
-        keys = _find_stac_items_s3(bucket, prefix)
+        # With a trailing slash, so e.g. version '0-2-1' doesn't also list '0-2-10'.
+        keys = _find_stac_items_s3(bucket, f"{prefix}/")
         logger.info(f"Found {len(keys)} STAC items for prefix '{prefix}'.")
 
         if not keys:
