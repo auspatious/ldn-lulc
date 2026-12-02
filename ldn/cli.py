@@ -22,7 +22,6 @@ from ldn.utils import (
     LULC_VERSION,
     REGION_PREFIXES,
     SENSOR,
-    SOURCE_COOP_BUCKET,
     LdnError,
     bucket_regions,
     get_public_url_base,
@@ -142,11 +141,11 @@ def _find_existing_tasks(
 @app.command()
 def print_tasks(
     years: Annotated[str, typer.Option()],
+    bucket: Annotated[str, typer.Option(help="S3 bucket to check for existing outputs.")],
     region: Annotated[Literal["all", "pacific", "non-pacific"], typer.Option()] = "all",
     dataset: Annotated[Literal["geomad", "lulc"], typer.Option(help="Dataset name.")] = "geomad",
     geomad_version: Annotated[str, typer.Option(help="Version string for GeoMAD dataset.")] = GEOMAD_VERSION,
     lulc_version: Annotated[str, typer.Option(help="Version string for LULC dataset.")] = LULC_VERSION,
-    bucket: Annotated[str, typer.Option(help="S3 bucket for data.")] = SOURCE_COOP_BUCKET,
     overwrite: Annotated[bool, typer.Option(help="If true, skip filtering existing outputs.")] = False,
     sensor: Annotated[str, typer.Option(help="Sensor name, e.g. 'ls' for Landsat.")] = SENSOR,
 ) -> None:
@@ -214,7 +213,7 @@ def index_to_stac_geoparquet(
     dataset: Literal["geomad", "lulc"] = typer.Option(..., help="Dataset type to index: 'geomad', or 'lulc'."),
     geomad_version: str = typer.Option(GEOMAD_VERSION, help="Version string for GeoMAD dataset."),
     lulc_version: str = typer.Option(LULC_VERSION, help="Version string for LULC dataset."),
-    bucket: Annotated[str, typer.Option(help="S3 bucket for data.")] = SOURCE_COOP_BUCKET,
+    bucket: str = typer.Option(..., help="S3 bucket to read the STAC items from and write the index to."),
     sensor: str = typer.Option(SENSOR, help="Sensor name, e.g. 'ls' for Landsat."),
 ) -> None:
     """Build a bucket's STAC-Geoparquet index of a dataset version, from the STAC items of the regions it holds.

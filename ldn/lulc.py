@@ -442,14 +442,14 @@ def run_classify_task(
         Literal["pacific", "non-pacific"],
         typer.Option(help="Region tile belongs to. Can be 'pacific' or 'non-pacific'."),
     ],
+    geomad_bucket: Annotated[str, typer.Option(help="S3 bucket for GeoMAD data.")],
+    output_bucket: Annotated[str, typer.Option(help="S3 bucket to write LULC data to.")],
     version: Annotated[
         str, typer.Option(help=f"Version of training data to output e.g. '{LULC_VERSION}'.")
     ] = LULC_VERSION,
     geomad_version: Annotated[
         str, typer.Option(help=f"Version of the GeoMAD data to use e.g. '{GEOMAD_VERSION}'.")
     ] = GEOMAD_VERSION,
-    geomad_bucket: Annotated[str, typer.Option(help="S3 bucket for GeoMAD data.")] = SOURCE_COOP_BUCKET,
-    output_bucket: Annotated[str, typer.Option(help="S3 bucket to write LULC data to.")] = SOURCE_COOP_BUCKET,
     model_path: Annotated[
         str,
         typer.Option(help="Path or URL of the model. Defaults to the latest model (MODEL_VERSION) on Source.Coop."),

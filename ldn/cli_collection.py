@@ -20,7 +20,6 @@ from ldn.utils import (
     GEOMAD_VERSION,
     LULC_VERSION,
     SENSOR,
-    SOURCE_COOP_BUCKET,
     LdnError,
     collection_id,
     collection_key,
@@ -132,7 +131,7 @@ def create_collection(
     dataset: Annotated[Literal["geomad", "lulc"], typer.Option(help="Dataset name, e.g. 'geomad' or 'lulc'.")],
     bucket: Annotated[
         str, typer.Option(help="Source.Coop bucket to read the data from and write the collection JSON to.")
-    ] = SOURCE_COOP_BUCKET,
+    ],
     sensor: Annotated[str, typer.Option(help="Sensor name, e.g. 'ls' for Landsat.")] = SENSOR,
     geomad_version: Annotated[
         str, typer.Option(help="Version of the GeoMAD data to use for calculating extents, e.g. '0-0-1'.")
