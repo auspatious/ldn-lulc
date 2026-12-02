@@ -530,8 +530,9 @@ uv sync
 
 **3. Choose the buckets**
 
-Every command's bucket options (`--bucket`, `--geomad-bucket`, `--output-bucket`) default to Source.Coop
-(`us-west-2.opendata.source.coop`). Pass a DEP bucket to use it instead. The Make targets use `DEP_STAGING_BUCKET` and
+Every command's bucket options (`--bucket`, `--geomad-bucket`, `--output-bucket`) are required, so a run never writes
+to a bucket it wasn't given, such as the public Source.Coop bucket (`us-west-2.opendata.source.coop`). The Make targets
+use `DEP_STAGING_BUCKET` and
 `SOURCE_COOP_BUCKET`, which can be overridden, e.g. `make index-lulc-test-dep-staging DEP_STAGING_BUCKET=dep-public-staging`.
 The Argo workflows set their buckets as workflow parameters.
 

@@ -22,12 +22,11 @@ from ldn.utils import (
     LULC_VERSION,
     REGION_PREFIXES,
     SENSOR,
-    SOURCE_COOP_BUCKET,
     LdnError,
     bucket_regions,
+    get_pathstyle_url_base,
     get_public_url_base,
     get_stac_geoparquet_key,
-    get_stac_geoparquet_url,
     is_bucket_source_coop,
     parse_tile_id,
     parse_years,
@@ -142,11 +141,11 @@ def _find_existing_tasks(
 @app.command()
 def print_tasks(
     years: Annotated[str, typer.Option()],
+    bucket: Annotated[str, typer.Option(help="S3 bucket to check for existing outputs.")],
     region: Annotated[Literal["all", "pacific", "non-pacific"], typer.Option()] = "all",
     dataset: Annotated[Literal["geomad", "lulc"], typer.Option(help="Dataset name.")] = "geomad",
     geomad_version: Annotated[str, typer.Option(help="Version string for GeoMAD dataset.")] = GEOMAD_VERSION,
     lulc_version: Annotated[str, typer.Option(help="Version string for LULC dataset.")] = LULC_VERSION,
-    bucket: Annotated[str, typer.Option(help="S3 bucket for data.")] = SOURCE_COOP_BUCKET,
     overwrite: Annotated[bool, typer.Option(help="If true, skip filtering existing outputs.")] = False,
     sensor: Annotated[str, typer.Option(help="Sensor name, e.g. 'ls' for Landsat.")] = SENSOR,
 ) -> None:
@@ -214,7 +213,7 @@ def index_to_stac_geoparquet(
     dataset: Literal["geomad", "lulc"] = typer.Option(..., help="Dataset type to index: 'geomad', or 'lulc'."),
     geomad_version: str = typer.Option(GEOMAD_VERSION, help="Version string for GeoMAD dataset."),
     lulc_version: str = typer.Option(LULC_VERSION, help="Version string for LULC dataset."),
-    bucket: Annotated[str, typer.Option(help="S3 bucket for data.")] = SOURCE_COOP_BUCKET,
+    bucket: str = typer.Option(..., help="S3 bucket to read the STAC items from and write the index to."),
     sensor: str = typer.Option(SENSOR, help="Sensor name, e.g. 'ls' for Landsat."),
 ) -> None:
     """Build a bucket's STAC-Geoparquet index of a dataset version, from the STAC items of the regions it holds.
@@ -247,7 +246,7 @@ def index_to_stac_geoparquet(
     store = rustac.store.S3Store(
         bucket, credential_provider=get_credential_provider()
     )  # TODO: Fix type of rustac.store
-    url = get_stac_geoparquet_url(bucket, parquet_key)
+    url = f"{get_pathstyle_url_base(bucket)}/{parquet_key}"
     logger.info(f"Writing STAC-Geoparquet ({len(docs)} items) to {url}")
     write_sync(parquet_key, docs, store=store)
     logger.info(f"Done. Wrote {len(docs)} items to {url}")

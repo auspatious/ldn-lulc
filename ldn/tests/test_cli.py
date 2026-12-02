@@ -18,6 +18,31 @@ from ldn.utils import LdnError
 
 runner = CliRunner()
 
+TILE_ARGS = ["--tile-id", "066_022", "--year", "2020", "--region", "pacific"]
+
+
+@pytest.mark.parametrize(
+    "args,option",
+    [
+        (["print-tasks", "--years", "2020"], "--bucket"),
+        (["index-to-stac-geoparquet", "--dataset", "geomad"], "--bucket"),
+        (["collection", "create-collection", "--dataset", "geomad"], "--bucket"),
+        (["geomad", "run", *TILE_ARGS, "--version", "test"], "--bucket"),
+        (["lulc", "run", *TILE_ARGS, "--output-bucket", "b"], "--geomad-bucket"),
+        (["lulc", "run", *TILE_ARGS, "--geomad-bucket", "b"], "--output-bucket"),
+        (
+            ["training", "generate-training-data", *TILE_ARGS, "--country-name", "Fiji", "--country-code", "FJI"],
+            "--geomad-bucket",
+        ),
+    ],
+)
+def test_buckets_are_required(args, option):
+    """No command reads or writes a bucket it wasn't given, so a run can't default to a public production bucket."""
+    result = runner.invoke(app, args)
+
+    assert result.exit_code == 2
+    assert f"Missing option '{option}'" in result.output
+
 
 def test_cli_help_works_without_aws_credentials():
     """The CLI should import and render help without ambient AWS credentials."""

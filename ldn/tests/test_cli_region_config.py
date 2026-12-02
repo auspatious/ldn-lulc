@@ -44,12 +44,14 @@ class TestPrintTasksRegionConfig:
 
     @patch("ldn.cli.get_grid_tiles")
     @patch("ldn.cli._find_stac_items_s3")
-    def test_default_bucket_is_source_coop(self, mock_find_stac, mock_get_tiles):
-        """Without --bucket, tasks are checked against Source.Coop, under its prefix."""
+    def test_source_coop_bucket(self, mock_find_stac, mock_get_tiles):
+        """On Source.Coop, tasks are checked under its prefix."""
         mock_get_tiles.return_value = [((66, 22), "pacific")]
         mock_find_stac.return_value = []
 
-        result = runner.invoke(app, ["print-tasks", "--years", "2020", "--region", "pacific"])
+        result = runner.invoke(
+            app, ["print-tasks", "--years", "2020", "--region", "pacific", "--bucket", SOURCE_COOP_BUCKET]
+        )
 
         assert result.exit_code == 0, result.output
         assert mock_find_stac.call_args.args == (
