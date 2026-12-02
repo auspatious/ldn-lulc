@@ -27,7 +27,7 @@ from ldn.utils import (
     get_stac_geoparquet_key,
     is_bucket_source_coop,
     load_stac_geoparquet_features,
-    product_prefix,
+    region_prefix,
     source_coop_prefix,
     version_for_dataset,
 )
@@ -184,7 +184,7 @@ def create_collection(
 
     collection.validate()
 
-    key = f"{product_prefix(bucket, region, sensor, dataset)}/collection.json"
+    key = f"{region_prefix(bucket, region, sensor, dataset)}/collection.json"
 
     collection_dict = collection.to_dict()
 

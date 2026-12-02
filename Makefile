@@ -103,13 +103,9 @@ collection-geomad-test-dep-staging:
 
 
 #### Training Data
-# Geomad version: 0-2-1 in DEP staging and Source.Coop. 0-3-0 in DEP public.
-# TODO: read from prod because it is more up-to-date than staging, should we use prod?
-# Or read from and write to the same env?
+# Geomad version: 0-2-1 in DEP staging and Source.Coop. 0-3-0 in DEP prod.
 # Training and test samples for a list of tiles (both regions), written to the root of the Source.Coop LULC product.
-# Only use the Source.Coop bucket for them. Needs AWS credentials that can write to Source.Coop.
-# Pacific GeoMAD is read from DEP staging (dep_ls_geomad). Non-Pacific GeoMAD is read from Source.Coop (ci_ls_geomad).
-# Usage: $(call generate_samples,<tiles>,<train|test>,<year>)
+# Recommended: Only use the Source.Coop bucket for them.
 define generate_samples
 	for site in $(1); do \
 		tile_id=$$(echo $$site | cut -d: -f1); \

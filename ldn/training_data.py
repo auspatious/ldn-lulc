@@ -40,18 +40,18 @@ from ldn.typology import cci_lc_map, io_map, world_cover_map
 from ldn.utils import (
     CLASS_ATTR,
     GEOMAD_VERSION,
+    LULC_DATASET_ID,
     LULC_NODATA,
+    REGION_CRS,
     SENSOR,
     SOURCE_COOP_BUCKET,
     TEST_DATA_VERSION,
     TRAINING_DATA_VERSION,
     WGS84,
     LdnError,
-    get_analysis_epsg,
     get_public_url_base,
-    lulc_key,
     parse_tile_id,
-    standardise_class,
+    product_key,
 )
 
 logger = logging.getLogger(__name__)
@@ -315,6 +315,14 @@ def lulc_products_for_year(year: str) -> list[dict]:
         coverage = ", ".join(f"{p['product']} {p['years'][0]}-{p['years'][1]}" for p in LULC_PRODUCTS)
         raise LdnError(f"{len(products)} LULC product(s) have data for {year}, at least 2 are needed ({coverage})")
     return products
+
+
+def standardise_class(data: xr.DataArray, mapping: dict[int, int]) -> xr.DataArray:
+    """Map a LULC product's classes to our classes (UNCCD) with its class map. Unmapped classes become NaN."""
+    remapped = xr.full_like(data, fill_value=np.nan)
+    for original, new in mapping.items():
+        remapped = remapped.where(data != original, new)
+    return remapped
 
 
 def load_and_prepare(
@@ -682,7 +690,7 @@ def make_training_data(
     products = lulc_products_for_year(year)
 
     logger.info("Getting buffered country geometry")
-    analysis_crs = get_analysis_epsg(region)
+    analysis_crs = REGION_CRS[region]
     country_wgs84_buffered = get_buffered_country(country_of_interest, analysis_crs)
 
     # Clip the country geometry to this tile's footprint: it fails early if the country isn't in this tile, and keeps
@@ -831,7 +839,7 @@ def generate_training_data(
     tile_prefix = f"{data_dir}/{data_version}/{region}/{tile_id_x:03d}/{tile_id_y:03d}"
     file_prefix = f"{tile_prefix}/{year}/samples"
     # Training and test data are for the model of both regions, so they are at the root of the LULC product.
-    output_key = lulc_key(output_bucket, f"{file_prefix}.csv")
+    output_key = product_key(output_bucket, LULC_DATASET_ID, f"{file_prefix}.csv")
 
     if not overwrite:
         logger.info(f"Overwrite is False, checking if object exists at s3://{output_bucket}/{output_key}")
@@ -845,7 +853,7 @@ def generate_training_data(
         logger.info("Overwrite is True, proceeding with processing.")
 
     # Other years use the ANCHOR_YEAR agreement as a vote, so only make them for tiles that have ANCHOR_YEAR samples.
-    anchor_key = lulc_key(output_bucket, f"{tile_prefix}/{ANCHOR_YEAR}/samples.csv")
+    anchor_key = product_key(output_bucket, LULC_DATASET_ID, f"{tile_prefix}/{ANCHOR_YEAR}/samples.csv")
     if year != ANCHOR_YEAR and not object_exists(output_bucket, anchor_key):
         raise LdnError(f"No {ANCHOR_YEAR} samples at s3://{output_bucket}/{anchor_key}. Generate {ANCHOR_YEAR} first.")
 

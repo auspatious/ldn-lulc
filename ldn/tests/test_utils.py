@@ -14,9 +14,9 @@ from ldn.utils import (
     get_public_url_base,
     get_stac_geoparquet_key,
     get_stac_geoparquet_url,
-    lulc_key,
     parse_tile_id,
     parse_years,
+    product_key,
     source_coop_prefix,
     version_for_dataset,
 )
@@ -260,6 +260,6 @@ def test_dataset_prefix(region, expected):
         ("dep-public-staging", "models/0-2-2/model.joblib"),
     ],
 )
-def test_lulc_key_is_at_the_lulc_product_root(bucket, key):
-    """Files for both regions (the model, training and test data) are at the root of the LULC product."""
-    assert lulc_key(bucket, "models/0-2-2/model.joblib") == key
+def test_product_key(bucket, key):
+    """On Source.Coop a path is under the product's prefix, e.g. the LULC model at the root of the LULC product."""
+    assert product_key(bucket, "lulc", "models/0-2-2/model.joblib") == key

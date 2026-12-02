@@ -3,18 +3,15 @@ import re
 from typing import Literal
 
 from dep_tools.grids import COUNTRIES_AND_CODES as DEP_COUNTRIES_AND_CODES
-from numpy import nan
 from pystac import ItemCollection
 from rustac import read_sync
 from rustac import store as rustac_store
-from xarray import full_like
 
 from ldn.aws import aws_session, get_credential_provider
 
 logger = logging.getLogger(__name__)
 
 
-# Our custom exception class for the project. Good for filtering errors in processing.
 class LdnError(Exception):
     """Base exception for the ldn-lulc project."""
 
@@ -82,38 +79,28 @@ SIDS_COUNTRIES_AND_CODES = {
     "Singapore": "SGP",
 }
 
-# Merge dicts, DEP override SIDS if duplicate name
 ALL_COUNTRIES = {**SIDS_COUNTRIES_AND_CODES, **DEP_COUNTRIES_AND_CODES}
-
-# Get SIDS countries that are not in DEP for CI Grid use.
 NON_DEP_COUNTRIES = {k: v for k, v in SIDS_COUNTRIES_AND_CODES.items() if k not in DEP_COUNTRIES_AND_CODES}
-
 
 # TODO: Is GEOMAD_VERSION 0-3-0 very different to 0-2-1? We have either of those in the different environments.
 GEOMAD_VERSION = "0-3-0"
-# Keep LULC and MODEL versions aligned. TRAINING_DATA can be older when a model only removes features: model 0-2-2
-# reuses training data 0-2-1, which has the features it removed, and the training notebook drops them.
+# Keep TRAINING_DATA, LULC, & MODEL versions aligned
 LULC_VERSION = "0-2-2"
 MODEL_VERSION = "0-2-2"
 TRAINING_DATA_VERSION = "0-2-2"
-# TEST_DATA_VERSION is independent of the other versions and changes should be minimised. Like the training data, it
-# can have more features than the model uses (since issue #164).
 TEST_DATA_VERSION = "0-0-4"
 
-# Each region's items, indexes and collections are under its own prefix (e.g. 'dep_ls_geomad'), in every bucket. The
-# two regions' grids have tiles with the same x/y, so this keeps their item IDs and keys apart.
 REGION_PREFIXES = {"pacific": "dep", "non-pacific": "ci"}
+REGION_CRS = {"pacific": "EPSG:3832", "non-pacific": "EPSG:6933"}
 
 SENSOR = "ls"
 GEOMAD_DATASET_ID = "geomad"
 LULC_DATASET_ID = "lulc"
 
 LS7_YEAR_THRESHOLD = 2012
-# Years with training data. Each year from 2017 to 2021 has at least 2 LULC products to agree (2020 has 3)
-TRAINING_DATA_YEARS = ["2020", "2021"]
+TRAINING_DATA_YEARS = ["2020", "2021"]  # 2017-2021 have at least 2 LULC products to agree (2020 has 3)
 CLASS_ATTR = "lulc"
-# Nodata for LULC classes, in the reference products and our outputs (no_data in typology_mapping.yaml).
-LULC_NODATA = 255
+LULC_NODATA = 255  # Same as no_data in typology_mapping.yaml
 WGS84 = "EPSG:4326"
 
 
@@ -133,7 +120,6 @@ WGS84 = "EPSG:4326"
 # 3. Read: https://data.source.coop/auspatious/geomad-sids/{key}
 # 3. Read and write direct S3: https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop/auspatious/geomad-sids/{key}
 
-
 # path style: https://s3.us-west-2.amazonaws.com/dep-public-staging/key
 # virtual hosted style: https://dep-public-staging.s3.us-west-2.amazonaws.com/key
 
@@ -146,13 +132,43 @@ SOURCE_COOP_PREFIX_LULC = "auspatious/lulc-sids"
 
 
 def is_bucket_source_coop(bucket: str) -> bool:
-    """Determine if a bucket is a Source.Coop bucket based on its name."""
     return bucket.endswith("source.coop")
 
 
 def dataset_prefix(region: Literal["pacific", "non-pacific"], sensor: str, dataset_id: str) -> str:
     """Build a region's dataset prefix, e.g. 'dep_ls_geomad' (Pacific) or 'ci_ls_lulc' (non-Pacific)."""
     return f"{REGION_PREFIXES[region]}_{sensor}_{dataset_id}"
+
+
+def source_coop_prefix(dataset_id: Literal["geomad", "lulc"]) -> str:
+    """Return a dataset's product prefix on Source.Coop, e.g. 'auspatious/geomad-sids'."""
+    if dataset_id == GEOMAD_DATASET_ID:
+        return SOURCE_COOP_PREFIX_GEOMAD
+    else:
+        return SOURCE_COOP_PREFIX_LULC
+
+
+def product_key(bucket: str, dataset: Literal["geomad", "lulc"], path: str) -> str:
+    """S3 key of a path in a dataset's product: under the product's prefix on Source.Coop, otherwise unchanged.
+
+    A path at the product's root is for both regions, e.g. the LULC model, training and test data. Only use the
+    Source.Coop bucket for those.
+
+    e.g. auspatious/lulc-sids/models/0-2-2/lulc_random_forest_model.joblib   (Source.Coop)
+         models/0-2-2/lulc_random_forest_model.joblib                        (other buckets)
+    """
+    return f"{source_coop_prefix(dataset)}/{path}" if is_bucket_source_coop(bucket) else path
+
+
+def region_prefix(
+    bucket: str, region: Literal["pacific", "non-pacific"], sensor: str, dataset: Literal["geomad", "lulc"]
+) -> str:
+    """S3 key prefix of a region's folder in a dataset's product (no bucket, version or filename).
+
+    e.g. dep_ls_geomad
+         auspatious/geomad-sids/dep_ls_geomad   (Source.Coop)
+    """
+    return product_key(bucket, dataset, dataset_prefix(region, sensor, dataset))
 
 
 def get_stac_geoparquet_key(
@@ -176,7 +192,7 @@ def get_stac_geoparquet_key(
         or 'auspatious/geomad-sids/dep_ls_geomad/0-3-0/dep_ls_geomad.parquet' on Source.Coop.
     """
     return (
-        f"{product_prefix(bucket, region, sensor, dataset)}/{version}/{dataset_prefix(region, sensor, dataset)}.parquet"
+        f"{region_prefix(bucket, region, sensor, dataset)}/{version}/{dataset_prefix(region, sensor, dataset)}.parquet"
     )
 
 
@@ -191,15 +207,6 @@ def get_stac_geoparquet_url(bucket: str, key: str) -> str:
         Path style URL to the STAC-Geoparquet file. e.g. https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop/auspatious/geomad-sids/dep_ls_geomad/0-3-0/dep_ls_geomad.parquet
     """
     return f"{get_pathstyle_url_base(bucket)}/{key}"
-
-
-def get_analysis_epsg(
-    region: Literal["pacific", "non-pacific"],
-) -> Literal["EPSG:3832", "EPSG:6933"]:
-    """Return the appropriate EPSG code for analysis based on the region."""
-    if region == "pacific":
-        return "EPSG:3832"
-    return "EPSG:6933"
 
 
 def parse_years(years: str) -> list[int]:
@@ -219,14 +226,6 @@ def parse_years(years: str) -> list[int]:
         return [int(years)]
 
 
-def source_coop_prefix(dataset_id: Literal["geomad", "lulc"]) -> str:
-    """Return the source.coop path prefix for a dataset"""
-    if dataset_id == GEOMAD_DATASET_ID:
-        return SOURCE_COOP_PREFIX_GEOMAD
-    else:
-        return SOURCE_COOP_PREFIX_LULC
-
-
 def version_for_dataset(
     dataset: Literal["geomad", "lulc"],
     geomad_version: str,
@@ -237,20 +236,7 @@ def version_for_dataset(
 
 
 def parse_tile_id(tile_id: str) -> tuple[int, int]:
-    """Parse a tile ID string into a tuple of two integers.
-
-    Accepts any of '_', ',', or '-' as separators, e.g. '028_030',
-    '28,30', or '28-30'.
-
-    Args:
-        tile_id: A string containing two integers separated by '_', ',', or '-'.
-
-    Returns:
-        A tuple of two integers (x, y). These are not padded with zeros because they are integers, not strings.
-
-    Raises:
-        LdnError: If the tile ID does not split into exactly two integers.
-    """
+    """Parse a tile ID like '028_030', '28,30' or '28-30' into (x, y). Raises LdnError if it isn't two integers."""
     parts = [int(i) for i in re.split(r"[,\-_]", tile_id)]
     if len(parts) != 2:
         raise LdnError(f"Tile ID must split into 2 integers, got {parts} from '{tile_id}'")
@@ -298,39 +284,3 @@ def load_stac_geoparquet_features(bucket: str, prefix: str) -> ItemCollection:
         raise LdnError("No items found.")
     logger.info(f"Loaded {len(features)} features from {prefix}")
     return ItemCollection(features)
-
-
-def lulc_key(bucket: str, path: str) -> str:
-    """S3 key of a file at the root of the LULC product: files used by both regions (the model, training and test data).
-
-    Only use the Source.Coop bucket for them.
-
-    e.g. auspatious/lulc-sids/models/0-2-2/lulc_random_forest_model.joblib   (Source.Coop)
-         models/0-2-2/lulc_random_forest_model.joblib                        (other buckets)
-    """
-    return f"{SOURCE_COOP_PREFIX_LULC}/{path}" if is_bucket_source_coop(bucket) else path
-
-
-def product_prefix(
-    bucket: str, region: Literal["pacific", "non-pacific"], sensor: str, dataset: Literal["geomad", "lulc"]
-) -> str:
-    """S3 key prefix of a product (no bucket, version or filename).
-
-    e.g. dep_ls_geomad
-         auspatious/geomad-sids/dep_ls_geomad   (Source.Coop)
-    """
-    prefix = dataset_prefix(region, sensor, dataset)
-    if is_bucket_source_coop(bucket):
-        prefix = f"{source_coop_prefix(dataset)}/{prefix}"
-    return prefix
-
-
-# project the current land cover classes to UNCCD, based on the given mapping directory
-def standardise_class(DataArray, mapping):
-    # Create a copy to preserve original metadata
-    remapped = full_like(DataArray, fill_value=nan)
-
-    for original, new in mapping.items():
-        remapped = remapped.where(DataArray != original, new)
-
-    return remapped

@@ -51,8 +51,8 @@ from ldn.utils import (
     get_stac_geoparquet_key,
     get_stac_geoparquet_url,
     is_bucket_source_coop,
-    lulc_key,
     parse_tile_id,
+    product_key,
 )
 
 logger = logging.getLogger(__name__)
@@ -450,7 +450,7 @@ def run_classify_task(
         typer.Option(help="Path or URL of the model. Defaults to the latest model (MODEL_VERSION) on Source.Coop."),
     ] = (
         f"{get_public_url_base(SOURCE_COOP_BUCKET)}/"
-        f"{lulc_key(SOURCE_COOP_BUCKET, f'models/{MODEL_VERSION}/lulc_random_forest_model.joblib')}"
+        f"{product_key(SOURCE_COOP_BUCKET, LULC_DATASET_ID, f'models/{MODEL_VERSION}/lulc_random_forest_model.joblib')}"
     ),
     decimated: Annotated[bool, typer.Option(help="Lower resolution data for faster processing/testing.")] = False,
     integration_test: Annotated[
