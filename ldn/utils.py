@@ -104,26 +104,17 @@ LULC_NODATA = 255  # Same as no_data in typology_mapping.yaml
 WGS84 = "EPSG:4326"
 
 
-##### 2 kinds of buckets:
-
-# 1. Plain (e.g. 'dep-public-staging').
-# 2. Source.Coop buckets (e.g. 'us-west-2.opendata.source.coop') has public URL and extra prefix.
-
-## What is needed for each:
-# 1. Read and write direct S3: https://dep-public-staging.s3.us-west-2.amazonaws.com/{key}
-
-# 2. Read: https://data.source.coop/auspatious/geomad-sids/{key}
-# 2. Read and write direct S3: https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop/auspatious/geomad-sids/{key}
-# 2. Virtual hosted style breaks for dotted bucket names. Need to use path style.
-
-# path style: https://s3.us-west-2.amazonaws.com/dep-public-staging/key
-# virtual hosted style: https://dep-public-staging.s3.us-west-2.amazonaws.com/key
-
+# 2 kinds of buckets (see the README, "Choose the buckets", for which regions each holds):
+# 1. DEP (e.g. 'dep-public-staging'): keys and public URLs are the S3 ones.
+# 2. Source.Coop ('us-west-2.opendata.source.coop'): keys are under 'auspatious/<product>/', and public URLs are on
+#    https://data.source.coop.
+# S3 URLs are path style (https://s3.us-west-2.amazonaws.com/<bucket>/<key>), because virtual hosted style
+# (https://<bucket>.s3.us-west-2.amazonaws.com/<key>) breaks for dotted bucket names like Source.Coop's.
 
 # All the buckets are in us-west-2. URLs use it, not the runner's AWS region.
 BUCKET_REGION = "us-west-2"
 
-# Default bucket for every command. Make targets and Argo workflows pass DEP buckets explicitly.
+# Source.Coop's AWS bucket, with both regions.
 SOURCE_COOP_BUCKET = "us-west-2.opendata.source.coop"
 SOURCE_COOP_URL = "https://data.source.coop"  # Public URL. Just used for STAC metadata so users can read it easily.
 SOURCE_COOP_PREFIX_GEOMAD = "auspatious/geomad-sids"
