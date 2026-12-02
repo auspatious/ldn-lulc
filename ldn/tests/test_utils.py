@@ -2,21 +2,18 @@ from unittest.mock import patch
 
 import pytest
 
-from ldn.aws import aws_session
 from ldn.utils import (
     GEOMAD_DATASET_ID,
-    NON_PACIFIC_OWNER,
-    PACIFIC_OWNER,
     SOURCE_COOP_PREFIX_GEOMAD,
     SOURCE_COOP_PREFIX_LULC,
     SOURCE_COOP_URL,
     LdnError,
+    collection_key,
     dataset_prefix,
     get_pathstyle_url_base,
     get_public_url_base,
     get_stac_geoparquet_key,
     get_stac_geoparquet_url,
-    owner_for_region,
     parse_tile_id,
     parse_years,
     source_coop_prefix,
@@ -24,35 +21,17 @@ from ldn.utils import (
 )
 
 
-class TestOwnerForRegion:
-    def test_pacific_default(self):
-        assert owner_for_region("pacific") == PACIFIC_OWNER
-
-    def test_non_pacific_default(self):
-        assert owner_for_region("non-pacific") == NON_PACIFIC_OWNER
-
-    def test_product_owner_overrides_pacific(self):
-        assert owner_for_region("pacific", product_owner="custom") == "custom"
-
-    def test_product_owner_overrides_non_pacific(self):
-        assert owner_for_region("non-pacific", product_owner="custom") == "custom"
-
-    def test_product_owner_none_uses_region(self):
-        assert owner_for_region("pacific", product_owner=None) == PACIFIC_OWNER
-
-
 class TestDatasetPrefix:
     def test_geomad(self):
-        assert dataset_prefix("dep", "ls", "geomad") == "dep_ls_geomad"
+        assert dataset_prefix("pacific", "ls", "geomad") == "dep_ls_geomad"
 
     def test_lulc(self):
-        assert dataset_prefix("ci", "ls", "lulc") == "ci_ls_lulc"
+        assert dataset_prefix("non-pacific", "ls", "lulc") == "ci_ls_lulc"
 
 
 MODULE = "ldn.utils"
 
 MOCK_BUCKET = "my-test-bucket"
-MOCK_REGION = aws_session.region_name
 MOCK_VERSION = "0-0-1"
 MOCK_DATASET_ID = "geomad"
 
@@ -66,23 +45,23 @@ class TestGetGeomadStacGeoparquetUrl:
         [
             (
                 "us-west-2.opendata.source.coop",
-                f"https://s3.{MOCK_REGION}.amazonaws.com/us-west-2.opendata.source.coop/"
+                f"https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop/"
                 f"{SOURCE_COOP_PREFIX_GEOMAD}/ls_geomad/{MOCK_VERSION}/ls_geomad.parquet",
             ),
             (
                 "data.ldn.auspatious.com",
-                f"https://s3.{MOCK_REGION}.amazonaws.com/data.ldn.auspatious.com/ls_geomad/{MOCK_VERSION}/ls_geomad.parquet",
+                f"https://s3.us-west-2.amazonaws.com/data.ldn.auspatious.com/dep_ls_geomad/{MOCK_VERSION}/"
+                "dep_ls_geomad.parquet",
             ),
             (
                 "dep-public-staging",
-                f"https://s3.{MOCK_REGION}.amazonaws.com/dep-public-staging/ls_geomad/{MOCK_VERSION}/ls_geomad.parquet",
+                f"https://s3.us-west-2.amazonaws.com/dep-public-staging/dep_ls_geomad/{MOCK_VERSION}/dep_ls_geomad.parquet",
             ),
         ],
     )
     def test_bucket_styles(self, bucket, expected):
         key = get_stac_geoparquet_key(
             bucket=bucket,
-            product_owner=None,
             sensor="ls",
             dataset="geomad",
             version=MOCK_VERSION,
@@ -212,11 +191,11 @@ def test_resolve_dataset_prefix_from_constants():
         ),
         (
             "data.ldn.auspatious.com",
-            f"https://s3.{MOCK_REGION}.amazonaws.com/data.ldn.auspatious.com",  # path-style (dotted)
+            "https://s3.us-west-2.amazonaws.com/data.ldn.auspatious.com",  # path-style (dotted)
         ),
         (
             "dep-public-staging",
-            f"https://s3.{MOCK_REGION}.amazonaws.com/dep-public-staging",  # path-style (plain)
+            "https://s3.us-west-2.amazonaws.com/dep-public-staging",  # path-style (plain)
         ),
     ],
 )
@@ -229,15 +208,15 @@ def test_get_public_url_base(bucket, expected):
     [
         (
             "us-west-2.opendata.source.coop",
-            f"https://s3.{MOCK_REGION}.amazonaws.com/us-west-2.opendata.source.coop",  # path-style
+            "https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop",  # path-style
         ),
         (
             "data.ldn.auspatious.com",
-            f"https://s3.{MOCK_REGION}.amazonaws.com/data.ldn.auspatious.com",  # path-style (dotted)
+            "https://s3.us-west-2.amazonaws.com/data.ldn.auspatious.com",  # path-style (dotted)
         ),
         (
             "dep-public-staging",
-            f"https://s3.{MOCK_REGION}.amazonaws.com/dep-public-staging",  # path-style (plain)
+            "https://s3.us-west-2.amazonaws.com/dep-public-staging",  # path-style (plain)
         ),
     ],
 )
@@ -260,13 +239,24 @@ def test_parse_years_same_year_range():
 
 
 @pytest.mark.parametrize(
-    "owner,expected",
+    "region,expected",
     [
-        ("dep", "dep_ls_geomad"),
-        ("ci", "ci_ls_geomad"),
-        (None, "ls_geomad"),
+        ("pacific", "dep_ls_geomad"),
+        ("non-pacific", "ci_ls_geomad"),
     ],
 )
-def test_dataset_prefix(owner, expected):
+def test_dataset_prefix(region, expected):
     with patch(f"{MODULE}.SENSOR", "ls"):
-        assert dataset_prefix(owner, "ls", "geomad") == expected
+        assert dataset_prefix(region, "ls", "geomad") == expected
+
+
+@pytest.mark.parametrize(
+    "bucket,key",
+    [
+        ("us-west-2.opendata.source.coop", "auspatious/lulc-sids/ls_lulc/models/0-2-2/model.joblib"),
+        ("dep-public-staging", "dep_ls_lulc/models/0-2-2/model.joblib"),
+    ],
+)
+def test_collection_key(bucket, key):
+    """Files of all a bucket's regions (e.g. the LULC model) are in its collection folder."""
+    assert collection_key(bucket, "ls", "lulc", "models/0-2-2/model.joblib") == key

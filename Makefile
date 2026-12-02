@@ -7,7 +7,7 @@
 # 4. Train a single model for both regions (in notebooks/training_data/1_Train_Model.ipynb)
 # 5. Run LULC classification for all tiles/years
 # 6. Run index LULC (STAC-Geoparquet)
-# 7. Create collection JSONs per dataset
+# 7. Create collection JSONs per dataset (only for Source.Coop, dep-stac manages DEP collections)
 # 8. Visualisation app directly reads STAC-Geoparquets and COGs
 
 # You need to manually set AWS_PROFILE first.
@@ -88,29 +88,15 @@ index-geomad-test-dep-staging:
 	ldn index-to-stac-geoparquet \
 	--dataset geomad \
 	--geomad-version 0-3-1-test \
-	--single-region \
-	--product-owner dep \
 	--bucket $(DEP_STAGING_BUCKET);
 
-# TODO: Collections in this repo are just for Source.Coop. DEP collections are controlled by dep-stac.
-collection-geomad-test-dep-staging:
-	ldn collection create-collection \
-	--dataset geomad \
-	--geomad-version 0-3-1-test \
-	--url-root="https://stac.staging.digitalearthpacific.io" \
-	--single-region \
-	--product-owner dep \
-	--bucket $(DEP_STAGING_BUCKET) \
-	--has-stac-api;
+# Collections in this repo are just for Source.Coop. DEP collections are managed by dep-stac.
 
 
 #### Training Data
-# Geomad version: 0-2-1 in DEP staging and Source.Coop. 0-3-0 in DEP public.
-# TODO: read from prod because it is more up-to-date than staging, should we use prod?
-# Or read from and write to the same env?
-# Training and test samples for a list of tiles (both regions). Both regions are written under dep_ls_lulc.
-# Pacific GeoMAD is read from dep_ls_geomad. Non-Pacific GeoMAD is read from the many-region index on Source.Coop.
-# Usage: $(call generate_samples,<tiles>,<train|test>,<year>)
+# Geomad version: 0-2-1 in DEP staging and Source.Coop. 0-3-0 in DEP prod.
+# Training and test samples for a list of tiles (both regions), written to ls_lulc/training_data in the Source.Coop LULC
+# product, with the model.
 define generate_samples
 	for site in $(1); do \
 		tile_id=$$(echo $$site | cut -d: -f1); \
@@ -118,9 +104,9 @@ define generate_samples
 		country_name=$$(echo $$site | cut -d: -f3 | tr '_' ' '); \
 		country_code=$$(echo $$site | cut -d: -f4); \
 		if [ "$$region" = pacific ]; then \
-			geomad_args="--geomad-bucket $(DEP_STAGING_BUCKET) --single-region-geomad --product-owner-geomad dep"; \
+			geomad_args="--geomad-bucket $(DEP_STAGING_BUCKET)"; \
 		else \
-			geomad_args="--geomad-bucket $(SOURCE_COOP_BUCKET) --no-single-region-geomad"; \
+			geomad_args="--geomad-bucket $(SOURCE_COOP_BUCKET)"; \
 		fi; \
 		ldn training generate-training-data \
 			--tile-id $$tile_id \
@@ -130,9 +116,7 @@ define generate_samples
 			--country-code "$$country_code" \
 			--geomad-version 0-2-1 \
 			$$geomad_args \
-			--output-bucket $(DEP_STAGING_BUCKET) \
-			--single-region-output \
-			--product-owner-output dep \
+			--output-bucket $(SOURCE_COOP_BUCKET) \
 			--split $(2) \
 			--no-overwrite; \
 	done;
@@ -150,7 +134,7 @@ training-data-generate-years:
 
 #### Make the model using ldn-lulc/notebooks/1_Train_Model.ipynb
 
-# Frozen held-out test set. Never train on this. Written to dep_ls_lulc/test_data/.
+# Frozen held-out test set. Never train on this. Written to ls_lulc/test_data in the Source.Coop LULC product.
 test-data-generate:
 	$(call generate_samples,$(TEST_TILES),test,2020)
 
@@ -173,17 +157,17 @@ print-tasks-lulc-2000-non-pacific:
 # Classify
 
 # Classify all test tiles for 2020, the year of the test labels (score with notebooks/LULC_Testing/LULC_Test.ipynb).
-# Pacific GeoMAD is read from dep_ls_geomad and written to dep_ls_lulc. Non-Pacific GeoMAD is read from the
-# many-region index on Source.Coop and written to ci_ls_lulc.
+# Pacific GeoMAD is read from and LULC written to DEP staging. Non-Pacific is read from and written to Source.Coop, since
+# DEP's buckets only hold the Pacific.
 # Use local model to avoid 650 MB download from S3 per tile
 lulc-predict-test:
 	for site in $(TEST_TILES); do \
 		tile_id=$$(echo $$site | cut -d: -f1); \
 		region=$$(echo $$site | cut -d: -f2); \
 		if [ "$$region" = pacific ]; then \
-			geomad_args="--geomad-bucket $(DEP_STAGING_BUCKET) --product-owner dep --single-region-geomad"; \
+			bucket=$(DEP_STAGING_BUCKET); \
 		else \
-			geomad_args="--geomad-bucket $(SOURCE_COOP_BUCKET) --product-owner ci --no-single-region-geomad"; \
+			bucket=$(SOURCE_COOP_BUCKET); \
 		fi; \
 		for year in 2020; do \
 			ldn lulc run \
@@ -192,8 +176,8 @@ lulc-predict-test:
 				--region $$region \
 				--version 0-2-2 \
 				--geomad-version 0-2-1 \
-				$$geomad_args \
-				--output-bucket $(DEP_STAGING_BUCKET) \
+				--geomad-bucket $$bucket \
+				--output-bucket $$bucket \
 				--model-path="/Users/wj/Projects/ldn-lulc/ldn-lulc/ldn/models/0-2-2/lulc_random_forest_model.joblib" \
 				--no-overwrite; \
 		done; \
@@ -204,15 +188,6 @@ index-lulc-test-dep-staging:
 	ldn index-to-stac-geoparquet \
 	--dataset lulc \
 	--lulc-version 0-2-2 \
-	--single-region \
-	--product-owner dep \
-	--bucket $(DEP_STAGING_BUCKET);
-index-lulc-test-dep-staging-ci:
-	ldn index-to-stac-geoparquet \
-	--dataset lulc \
-	--lulc-version 0-2-2 \
-	--single-region \
-	--product-owner ci \
 	--bucket $(DEP_STAGING_BUCKET);
 
 # Visualisation app.

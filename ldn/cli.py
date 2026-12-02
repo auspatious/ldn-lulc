@@ -20,18 +20,18 @@ from ldn.training_data import cli_training_app
 from ldn.utils import (
     GEOMAD_VERSION,
     LULC_VERSION,
+    REGION_PREFIXES,
     SENSOR,
     SOURCE_COOP_BUCKET,
     LdnError,
-    build_prefix,
-    dataset_prefix,
+    bucket_regions,
     get_public_url_base,
     get_stac_geoparquet_key,
     get_stac_geoparquet_url,
     is_bucket_source_coop,
-    owner_for_region,
     parse_tile_id,
     parse_years,
+    region_prefix,
     source_coop_prefix,
     version_for_dataset,
 )
@@ -98,72 +98,42 @@ def _find_stac_items_s3(
     return matches
 
 
-# _find_existing_tasks should be updated to use the same read logic for all buckets (with auth).
 def _find_existing_tasks(
     input_tasks: list[dict],
     version: str,
     dataset_id: Literal["geomad", "lulc"],
     bucket: str,
-    product_owner: str | None,
     sensor: str,
 ):
     """Check which tasks already have outputs using S3 listing.
 
-    Lists all STAC items under each (bucket, owner) prefix and returns
+    Lists all STAC items under each task region's prefix and returns
     a set of (id, year) tuples for tasks whose output already exists.
     """
-    region_owners: set[str] = set()
-    if product_owner:
-        logger.info(f"Using product owner override: {product_owner}")
-        region_owners.add(product_owner)
-    else:
-        logger.info("No product owner override, deriving owner from input task region/s.")
-        for task in input_tasks:
-            r = task["region"]
-            region_owners.add(owner_for_region(r, product_owner))
-
-    _is_bucket_source_coop = is_bucket_source_coop(bucket)
-    sc_prefix = source_coop_prefix(dataset_id) if _is_bucket_source_coop else None
-
-    # List all STAC items under each region prefix
-    existing_keys: dict[str, set[str]] = {}
-    for region_owner in region_owners:
-        # TODO: Use build_prefix() here.
-        s3_prefix = f"{dataset_prefix(region_owner, sensor, dataset_id)}/{version}/"
-        if _is_bucket_source_coop and sc_prefix:
-            s3_prefix = f"{sc_prefix}/{s3_prefix}"
-        logger.info(f"For region {region_owner}, finding STAC items under prefix: {s3_prefix}")
-        keys = _find_stac_items_s3(bucket, s3_prefix)
-        existing_keys[f"{bucket}/{region_owner}"] = set(keys)
-
-    total_existing = sum(len(v) for v in existing_keys.values())
+    existing_keys: set[str] = set()
+    for region in {task["region"] for task in input_tasks}:
+        s3_prefix = f"{region_prefix(bucket, region, sensor, dataset_id)}/{version}/"
+        logger.info(f"Finding STAC items under prefix: {s3_prefix}")
+        existing_keys |= set(_find_stac_items_s3(bucket, s3_prefix))
     logger.info(
-        f"Found {total_existing} existing STAC items in S3 (this value may be more than how many are going to be "
+        f"Found {len(existing_keys)} existing STAC items in S3 (this value may be more than how many are going to be "
         f"processed because of input parameters to print-tasks)."
     )
 
-    # Check each task against the set
+    sc_prefix = source_coop_prefix(dataset_id) if is_bucket_source_coop(bucket) else None
     existing_tasks: set[tuple[str, str]] = set()
     for task in input_tasks:
-        tile_id_tuple = parse_tile_id(task["id"])
-        r = task["region"]
-        owner = owner_for_region(r, product_owner)
-        full_path_prefix = get_public_url_base(bucket)
-
         itempath = PrefixedS3ItemPath(
-            key_prefix=sc_prefix if _is_bucket_source_coop else None,
-            prefix=owner,
+            key_prefix=sc_prefix,
+            prefix=REGION_PREFIXES[task["region"]],
             bucket=bucket,
-            sensor=SENSOR,
+            sensor=sensor,
             dataset_id=dataset_id,
             version=version,
             time=task["year"],
-            full_path_prefix=full_path_prefix,
+            full_path_prefix=get_public_url_base(bucket),
         )
-        stac_key = itempath.stac_path(tile_id_tuple, absolute=False)
-
-        lookup_key = f"{bucket}/{owner}"
-        if stac_key in existing_keys.get(lookup_key, set()):
+        if itempath.stac_path(parse_tile_id(task["id"]), absolute=False) in existing_keys:
             existing_tasks.add((task["id"], task["year"]))
 
     return existing_tasks
@@ -177,7 +147,6 @@ def print_tasks(
     geomad_version: Annotated[str, typer.Option(help="Version string for GeoMAD dataset.")] = GEOMAD_VERSION,
     lulc_version: Annotated[str, typer.Option(help="Version string for LULC dataset.")] = LULC_VERSION,
     bucket: Annotated[str, typer.Option(help="S3 bucket for data.")] = SOURCE_COOP_BUCKET,
-    product_owner: Annotated[str | None, typer.Option(help="Override the region-derived owner prefix.")] = None,
     overwrite: Annotated[bool, typer.Option(help="If true, skip filtering existing outputs.")] = False,
     sensor: Annotated[str, typer.Option(help="Sensor name, e.g. 'ls' for Landsat.")] = SENSOR,
 ) -> None:
@@ -206,7 +175,6 @@ def print_tasks(
             version,
             dataset,
             bucket,
-            product_owner,
             sensor,
         )
         before_count = len(input_tasks)
@@ -247,83 +215,42 @@ def index_to_stac_geoparquet(
     geomad_version: str = typer.Option(GEOMAD_VERSION, help="Version string for GeoMAD dataset."),
     lulc_version: str = typer.Option(LULC_VERSION, help="Version string for LULC dataset."),
     bucket: Annotated[str, typer.Option(help="S3 bucket for data.")] = SOURCE_COOP_BUCKET,
-    product_owner: str | None = typer.Option(None, help="Required if single_region is True."),
-    single_region: bool = typer.Option(
-        ...,
-        help="Whether to use the single region prefix (e.g. 'dep_ls_geomad') or the generic prefix (e.g. 'ls_geomad').",
-    ),
     sensor: str = typer.Option(SENSOR, help="Sensor name, e.g. 'ls' for Landsat."),
 ) -> None:
-    """Build STAC-Geoparquet indexes from STAC items for given dataset and region(s).
-    Find all STAC items across all targets and write a single combined Geoparquet.
+    """Build a bucket's STAC-Geoparquet index of a dataset version, from the STAC items of the regions it holds.
 
-    Reads from all prefixes, writes to a single region (e.g. dep_ls_geomad) or a generic prefix (e.g. ls_geomad)
-     depending on the single_region flag.
+    On Source.Coop, one index for both regions (e.g. 'auspatious/geomad-sids/ls_geomad/0-3-0/ls_geomad.parquet'). In
+    DEP's buckets, one for the Pacific (e.g. 'dep_ls_geomad/0-3-0/dep_ls_geomad.parquet').
 
     Args:
         dataset: Which dataset to index, e.g. 'geomad' or 'lulc'.
-        region: Which region to index, e.g. 'pacific', 'non-pacific', or 'all'.
         geomad_version: Version string for GeoMAD dataset (used in S3 key paths).
         lulc_version: Version string for LULC dataset (used in S3 key paths).
         bucket: S3 bucket to read from and write to. Defaults to Source.Coop.
-        product_owner: Optional override for the product owner prefix (derived from region if not set).
-        single_region: Whether to use the single region prefix (e.g. 'dep_ls_geomad') or the generic many-region
-          prefix (e.g. 'ls_geomad').
         sensor: Sensor name, e.g. 'ls' for Landsat.
-        Returns:
-            The URL to the generated STAC-Geoparquet file.
     """
     version = version_for_dataset(dataset, geomad_version, lulc_version)
+    prefixes = [f"{region_prefix(bucket, region, sensor, dataset)}/{version}/" for region in bucket_regions(bucket)]
+    parquet_key = get_stac_geoparquet_key(bucket, sensor, dataset, version)
 
-    prefixes_to_index: list[str] = []
-    parquet_key: str = ""
-    if single_region:
-        if not product_owner:
-            raise LdnError("product_owner must be provided when single_region is True.")
-        prefix = build_prefix(bucket, product_owner, sensor, dataset, version)
-        prefixes_to_index.append(prefix)
-        parquet_key = get_stac_geoparquet_key(bucket, product_owner, sensor, dataset, version)
-    else:
-        for r in ["pacific", "non-pacific"]:
-            r_owner = owner_for_region(r)
-            prefix = build_prefix(bucket, r_owner, sensor, dataset, version)
-            prefixes_to_index.append(prefix)
-        # product_owner?
-        parquet_key = get_stac_geoparquet_key(bucket, product_owner, sensor, dataset, version)
-
-    logging.info(f"{len(prefixes_to_index)} prefixes to index: {prefixes_to_index}")
-
-    # Find the regions data.
-    docs_per_prefix: dict[str, list[dict]] = {}
-    for prefix in prefixes_to_index:
-        logger.info(f"Listing STAC items for {prefix}")
-        keys = _find_stac_items_s3(bucket, prefix)
-        logger.info(f"Found {len(keys)} STAC items for prefix '{prefix}'.")
-
-        if not keys:
-            logger.warning(f"No STAC items found for '{prefix}', skipping.")
-            continue
-
-        logger.info("Loading STAC items")
-        docs = _load_stac_docs(bucket, keys)
-        logger.info("Loaded STAC documents.")
-        docs_per_prefix[prefix] = docs
-
-    if not any(docs_per_prefix.values()):
-        raise LdnError("No STAC items found under any prefix, cannot build index.")
-
-    counts_per_region = {key: len(items) for key, items in docs_per_prefix.items()}
-    logger.info(f"Is single region: {single_region}. Counts per region: {counts_per_region}")
-
-    all_docs = [doc for docs in docs_per_prefix.values() for doc in docs]
+    keys = []
+    for prefix in prefixes:
+        prefix_keys = _find_stac_items_s3(bucket, prefix)
+        logger.info(f"Found {len(prefix_keys)} STAC items under '{prefix}'")
+        # Every region the bucket holds must be in its index, or tasks reading it fail later with missing items.
+        if not prefix_keys:
+            raise LdnError(f"No STAC items found under '{prefix}', cannot build index.")
+        keys += prefix_keys
+    logger.info(f"Loading {len(keys)} STAC items")
+    docs = _load_stac_docs(bucket, keys)
 
     store = rustac.store.S3Store(
         bucket, credential_provider=get_credential_provider()
     )  # TODO: Fix type of rustac.store
-    geomad_stac_geoparquet_url = get_stac_geoparquet_url(bucket, parquet_key)
-    logger.info(f"Writing combined STAC-Geoparquet ({len(all_docs)} items) to {geomad_stac_geoparquet_url}")
-    write_sync(parquet_key, all_docs, store=store)
-    logger.info(f"Done. Wrote {len(all_docs)} items to {geomad_stac_geoparquet_url}")
+    url = get_stac_geoparquet_url(bucket, parquet_key)
+    logger.info(f"Writing STAC-Geoparquet ({len(docs)} items) to {url}")
+    write_sync(parquet_key, docs, store=store)
+    logger.info(f"Done. Wrote {len(docs)} items to {url}")
 
 
 if __name__ == "__main__":

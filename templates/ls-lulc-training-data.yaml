@@ -43,7 +43,9 @@ spec:
       - name: geomad-version
         value: "0-2-1"
       - name: output-bucket
-        value: "dep-public-staging" # DEP Staging
+        # Training and test data for both regions go in Source.Coop's ls_lulc folder, with the model. DEP's buckets
+        # (dep_ls_lulc) only hold the Pacific.
+        value: "us-west-2.opendata.source.coop"
       - name: overwrite
         value: "--no-overwrite" # Test data can't be overwritten. Bump TEST_DATA_VERSION instead.
   templates:
@@ -132,7 +134,7 @@ spec:
             memory: 28Gi
             cpu: 2
         command: [ldn]
-        # GeoMAD for both regions from the many-region index on Source.Coop. Both regions are written under dep_ls_lulc.
+        # GeoMAD for both regions from their indexes on Source.Coop. Written to the output bucket's LULC collection folder.
         args:
           - training
           - generate-training-data
@@ -152,12 +154,8 @@ spec:
           - "{{ workflow.parameters.geomad-version }}"
           - --geomad-bucket
           - "us-west-2.opendata.source.coop"
-          - --no-single-region-geomad
           - --output-bucket
           - "{{ workflow.parameters.output-bucket }}"
-          - --single-region-output
-          - --product-owner-output
-          - dep
           - --split
           - "{{ workflow.parameters.split }}"
           - "{{ workflow.parameters.overwrite }}"

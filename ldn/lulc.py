@@ -41,15 +41,19 @@ from ldn.utils import (
     LULC_DATASET_ID,
     LULC_NODATA,
     LULC_VERSION,
+    MODEL_VERSION,
+    REGION_PREFIXES,
     SENSOR,
     SOURCE_COOP_BUCKET,
     SOURCE_COOP_PREFIX_LULC,
     LdnError,
-    get_public_url_base,
+    collection_id,
+    collection_key,
+    collection_url,
+    get_pathstyle_url_base,
     get_stac_geoparquet_key,
     get_stac_geoparquet_url,
     is_bucket_source_coop,
-    owner_for_region,
     parse_tile_id,
 )
 
@@ -68,8 +72,6 @@ class GeomadSearcher(Searcher):
         self,
         geomad_bucket: str,
         region: Literal["pacific", "non-pacific"],
-        geomad_product_owner: str | None,
-        single_region: bool,
         sensor: str,
         geomad_version: str,
         year: str,
@@ -84,9 +86,6 @@ class GeomadSearcher(Searcher):
         Args:
             geomad_bucket: S3 bucket where the GeoMAD data is stored.
             region: Grid region, either "pacific" or "non-pacific".
-            geomad_product_owner: Override the region-derived owner prefix of the GeoMAD.
-            single_region: If True, search the owner's single region index (e.g. 'dep_ls_geomad'), otherwise the
-                many-region index (e.g. 'ls_geomad').
             sensor: Sensor name (e.g. 'ls').
             geomad_version: GeoMAD version string (e.g. "0-3-0").
             year: Year string (e.g. "2020").
@@ -94,10 +93,8 @@ class GeomadSearcher(Searcher):
             gap_fill_years: Years either side of year to also search, 0 for none.
         """
         super().__init__()
-        owner = owner_for_region(region, geomad_product_owner)
-        key = get_stac_geoparquet_key(
-            geomad_bucket, owner if single_region else None, sensor, GEOMAD_DATASET_ID, geomad_version
-        )
+        # The bucket's index, e.g. 'ls_geomad' (both regions) on Source.Coop. Item IDs start with the region's prefix.
+        key = get_stac_geoparquet_key(geomad_bucket, sensor, GEOMAD_DATASET_ID, geomad_version)
         self._url = get_stac_geoparquet_url(geomad_bucket, key)
         grid = get_gridspec(region)
         padded_geobox = grid.tile_geobox(tile_id_tuple).pad(FOCAL_PAD)
@@ -106,13 +103,18 @@ class GeomadSearcher(Searcher):
         # Same ID construction as the GeoMAD writer (itempath.basename), without its bucket region lookup.
         ids = {
             (tile, str(y)): GenericItemPath(
-                sensor=sensor, dataset_id=GEOMAD_DATASET_ID, version=geomad_version, time=str(y), prefix=owner
+                sensor=sensor,
+                dataset_id=GEOMAD_DATASET_ID,
+                version=geomad_version,
+                time=str(y),
+                prefix=REGION_PREFIXES[region],
             ).basename(tile)
             for tile in tiles
             for y in years
         }
         self._item_id = ids.pop((tile_id_tuple, year))
         self._other_ids = list(ids.values())
+        self._items: ItemCollection | None = None
 
     def search(self, area: GeoBox | None = None) -> ItemCollection:
         """Search for the tile's item and any other items.
@@ -123,17 +125,18 @@ class GeomadSearcher(Searcher):
 
         Returns:
             A pystac ItemCollection with the tile's item first, then the other items found. Missing ones (e.g. open
-            ocean) are skipped.
+            ocean) are skipped. It is kept, so a search before the task runs isn't repeated.
 
         Raises:
             LdnError: If the tile's item is not found.
         """
-        items = [Item.from_dict(doc) for doc in search_sync(self._url, ids=[self._item_id, *self._other_ids])]
-        tile_items = [item for item in items if item.id == self._item_id]
-        if not tile_items:
-            raise LdnError(f"GeoMAD item {self._item_id} not found")
-
-        return ItemCollection(tile_items + [item for item in items if item.id != self._item_id])
+        if self._items is None:
+            items = [Item.from_dict(doc) for doc in search_sync(self._url, ids=[self._item_id, *self._other_ids])]
+            tile_items = [item for item in items if item.id == self._item_id]
+            if not tile_items:
+                raise LdnError(f"GeoMAD item {self._item_id} not found in {self._url}")
+            self._items = ItemCollection(tile_items + [item for item in items if item.id != self._item_id])
+        return self._items
 
 
 class PaddedOdcLoader(OdcLoader):
@@ -432,25 +435,12 @@ def _add_lulc_stac_metadata(item: Item, model_path: str, nodata_value: int) -> N
             asset.title = f"Probability of {classes_flipped[int(name.removeprefix('probability_'))]} (%)"
 
 
-DEFAULT_MODEL_PATH = (
-    "https://dep-public-staging.s3.us-west-2.amazonaws.com/"
-    "dep_ls_lulc/models/0-1-1/2020/lulc_random_forest_model_2020.joblib"
-)
-
-
 def run_classify_task(
     tile_id: Annotated[str, typer.Option(help="Tile ID to classify LULC for, e.g. '136_142'.")],
     year: Annotated[str, typer.Option(help="Year to classify LULC for.")],
     region: Annotated[
         Literal["pacific", "non-pacific"],
         typer.Option(help="Region tile belongs to. Can be 'pacific' or 'non-pacific'."),
-    ],
-    single_region_geomad: Annotated[
-        bool,
-        typer.Option(
-            help="Whether to read GeoMAD from the owner's single region index (e.g. 'dep_ls_geomad') "
-            "or the many-region index (e.g. 'ls_geomad', as on Source.Coop).",
-        ),
     ],
     version: Annotated[
         str, typer.Option(help=f"Version of training data to output e.g. '{LULC_VERSION}'.")
@@ -460,8 +450,16 @@ def run_classify_task(
     ] = GEOMAD_VERSION,
     geomad_bucket: Annotated[str, typer.Option(help="S3 bucket for GeoMAD data.")] = SOURCE_COOP_BUCKET,
     output_bucket: Annotated[str, typer.Option(help="S3 bucket to write LULC data to.")] = SOURCE_COOP_BUCKET,
-    product_owner: Annotated[str | None, typer.Option(help="Override the region-derived owner prefix.")] = None,
-    model_path: Annotated[str, typer.Option(help="Model to use for LULC classification.")] = DEFAULT_MODEL_PATH,
+    model_path: Annotated[
+        str,
+        typer.Option(help="Path or URL of the model. Defaults to the latest model (MODEL_VERSION) on Source.Coop."),
+    ] = (
+        # Path-style S3, not data.source.coop: each task downloads the ~650 MB model, which is faster from S3 in the
+        # same region than through Source.Coop's proxy.
+        f"{get_pathstyle_url_base(SOURCE_COOP_BUCKET)}/"
+        f"{collection_key(SOURCE_COOP_BUCKET, SENSOR, LULC_DATASET_ID, f'models/{MODEL_VERSION}')}"
+        "/lulc_random_forest_model.joblib"
+    ),
     decimated: Annotated[bool, typer.Option(help="Lower resolution data for faster processing/testing.")] = False,
     integration_test: Annotated[
         bool, typer.Option(help="Integration test mode: use decimated data for faster processing.")
@@ -490,8 +488,8 @@ def run_classify_task(
     collection_url_root: Annotated[
         str | None,
         typer.Option(
-            help="Override the default collection URL root"
-            " e.g for a STAC API like 'https://stac.digitalearthpacific.org/collections'"
+            help="Collection URL root of a STAC API, e.g. DEP's 'https://stac.digitalearthpacific.org/collections'. "
+            "Unset for the static collection.json next to the bucket's index (e.g. on Source.Coop)."
         ),
     ] = None,
     gap_fill_years: Annotated[
@@ -544,25 +542,17 @@ def run_classify_task(
 
     configure_s3_access_profile()  # Access must be configured here for Dask.
 
-    # TODO: Could this block be a function because it will be done in cli_collection.py?
     _is_source_coop = is_bucket_source_coop(output_bucket)
-    public_url = get_public_url_base(output_bucket)
-    if _is_source_coop:
-        public_url = f"{public_url}/{SOURCE_COOP_PREFIX_LULC}"
-    collection_url_root = collection_url_root or f"{public_url}/collections"
-
-    owner = owner_for_region(region, product_owner)
 
     components = build_pipeline_components(
         tile_id_tuple,
         year,
         version,
         output_bucket,
-        owner,  # LULC output is always written under an owner prefix (e.g. 'dep_ls_lulc').
+        region,
         LULC_DATASET_ID,
         SOURCE_COOP_PREFIX_LULC if _is_source_coop else None,
         overwrite,
-        collection_url_root=collection_url_root,
         s3_client=s3_client,
         sensor=sensor,
     )
@@ -570,21 +560,21 @@ def run_classify_task(
         return  # Skip due to no overwrite.
     itempath, stac_creator, writer = components
 
-    # After the overwrite check, so skipped tasks don't download the model.
-    logger.info("Loading model")
-    loaded_model = _load_joblib_model(model_path)
-
     searcher = GeomadSearcher(
         geomad_bucket,
         region,
-        product_owner,
-        single_region_geomad,
         sensor,
         geomad_version,
         year,
         tile_id_tuple,
         gap_fill_years,
     )
+    # Before downloading the model (~650 MB), so a missing GeoMAD index or item fails fast. The task reuses the result.
+    searcher.search()
+
+    # After the overwrite check, so skipped tasks don't download the model.
+    logger.info("Loading model")
+    loaded_model = _load_joblib_model(model_path)
 
     loader = PaddedOdcLoader(
         bands=GEOMAD_BANDS,
@@ -628,6 +618,8 @@ def run_classify_task(
                     "xarray",
                     "scikit-learn",
                 ],
+                collection_id=collection_id(output_bucket, sensor, LULC_DATASET_ID),
+                collection_url=collection_url(output_bucket, sensor, LULC_DATASET_ID, collection_url_root),
                 update_item=partial(_add_lulc_stac_metadata, model_path=model_path, nodata_value=nodata_value),
                 used_items=processor.used_items,
                 logger=logger,

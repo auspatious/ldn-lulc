@@ -33,8 +33,10 @@ from scipy.ndimage import uniform_filter
 from shapely.geometry import box, shape
 
 from ldn.utils import (
+    REGION_PREFIXES,
     WGS84,
     LdnError,
+    check_bucket_region,
     get_public_url_base,
     source_coop_prefix,
 )
@@ -494,11 +496,10 @@ def build_pipeline_components(
     year: str,
     version: str,
     bucket: str,
-    owner: str,
+    region: Literal["pacific", "non-pacific"],
     dataset_id: Literal["geomad", "lulc"],
     source_coop_prefix: str | None,
     overwrite: bool,
-    collection_url_root: str,
     s3_client: BaseClient,
     sensor: str,
 ) -> tuple[PrefixedS3ItemPath, StacCreator, AwsDsCogWriter] | None:
@@ -506,11 +507,12 @@ def build_pipeline_components(
 
     Returns None if the item already exists and overwrite is False.
     """
+    check_bucket_region(bucket, region)
     full_path_prefix = get_public_url_base(bucket)
 
     itempath = PrefixedS3ItemPath(
         key_prefix=source_coop_prefix,
-        prefix=owner,
+        prefix=REGION_PREFIXES[region],
         bucket=bucket,
         sensor=sensor,
         dataset_id=dataset_id,
@@ -529,8 +531,8 @@ def build_pipeline_components(
 
     # Items use the projection and raster extensions at v1.1.0, not their latest versions, because rio-stac (used by
     # StacCreator) hard-codes them: https://github.com/developmentseed/rio-stac/issues/64
+    # AwsStacTask sets the item's collection and its link, so StacCreator's collection URL root isn't used.
     stac_creator = StacCreator(
-        collection_url_root=collection_url_root,
         itempath=itempath,
         with_raster=True,
     )
@@ -713,6 +715,8 @@ class AwsStacTask(AreaTask):
         providers: list[Provider],
         writer: AwsDsCogWriter,
         stac_creator: StacCreator,
+        collection_id: str,
+        collection_url: str,
         update_item: Callable[[Item], None] | None = None,
         used_items: Callable[[ItemCollection], list[Item]] | None = None,
         logger: logging.Logger = logger,
@@ -725,6 +729,8 @@ class AwsStacTask(AreaTask):
         self.update_item = update_item
         self.used_items = used_items
         self.stac_creator = stac_creator
+        self.collection_id = collection_id
+        self.collection_url = collection_url
         self.stac_writer = AwsStacWriter(itempath)
 
     def run(self):
@@ -737,6 +743,11 @@ class AwsStacTask(AreaTask):
         paths = self.writer.write(output_data, self.id)
 
         stac_item = self.stac_creator.process(output_data, self.id)
+        # The bucket's collection (e.g. 'ls_geomad' for both regions on Source.Coop), not the one dep-tools names after
+        # the item's prefix (e.g. 'dep_ls_geomad').
+        stac_item.collection_id = self.collection_id
+        stac_item.remove_links("collection")
+        stac_item.add_link(Link("collection", self.collection_url, media_type="application/json"))
         stac_item.bbox = _antimeridian_safe_bbox(self.area, stac_item.bbox)
         stac_item.geometry = _antimeridian_safe_geometry(self.area, stac_item.geometry)
         _add_processing_extension(stac_item, self.processing_software, self.providers)

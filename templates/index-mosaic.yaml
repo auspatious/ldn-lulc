@@ -45,16 +45,6 @@ spec:
       - name: bucket
         # value: "dep-public-staging" # DEP Staging
         value: "dep-public-data" # DEP Prod
-      - name: single-region
-        value: "--single-region" # For single region products e.g. DEP.
-        # value: "--no-single-region" # For places with both regions e.g. Source Coop.
-      - name: product-owner
-        value: "dep" # required if single-region is true
-        # value: "" # Leave empty for non-single-region products e.g. Source Coop. "None" would be used as an owner.
-      - name: collection-url-root
-        # value: "https://stac.staging.digitalearthpacific.io/collections" # DEP Staging
-        value: "https://stac.digitalearthpacific.org/collections" # DEP Prod
-        # value: "" # For Source Coop, leave empty so collection-url-root defaults. "None" would be used as the URL.
 
   templates:
     - name: workflow-entrypoint
@@ -86,13 +76,10 @@ spec:
           - "{{ workflow.parameters.geomad-version }}"
           - --lulc-version
           - "{{ workflow.parameters.lulc-version }}"
-          - "{{ workflow.parameters.single-region }}"
-          - --product-owner
-          - "{{ workflow.parameters.product-owner }}"
           - --bucket
           - "{{ workflow.parameters.bucket }}"
 
-    # Collection already exists for DEP prod so don't need to make it here.
+    # Only for a Source.Coop bucket: DEP's collections are managed by dep-stac.
 
     # - name: make-geomad-collection
     #   activeDeadlineSeconds: 900 # 15 mins
@@ -105,6 +92,7 @@ spec:
     #         cpu: 1
     #     command: [ldn]
     #     args:
+    #       - collection
     #       - create-collection
     #       - --dataset
     #       - "{{ workflow.parameters.dataset }}"
@@ -112,10 +100,5 @@ spec:
     #       - "{{ workflow.parameters.geomad-version }}"
     #       - --lulc-version
     #       - "{{ workflow.parameters.lulc-version }}"
-    #       - --product-owner
-    #       - "{{ workflow.parameters.product-owner }}"
-    #       - --collection-url-root
-    #       - "{{ workflow.parameters.collection-url-root }}"
-    #       - "{{ workflow.parameters.single-region }}"
     #       - --bucket
     #       - "{{ workflow.parameters.bucket }}"

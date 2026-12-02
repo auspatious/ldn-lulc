@@ -13,7 +13,7 @@ from odc.geo.geobox import GeoBox
 from odc.geo.xr import assign_crs, xr_zeros
 from planetary_computer import sign_url
 from pyproj import Geod, Transformer
-from pystac import Item
+from pystac import Item, Link
 from pystac.extensions.projection import ProjectionExtension
 from scipy.ndimage import generic_filter
 
@@ -21,6 +21,7 @@ from ldn.raster import (
     FOCAL_FEATURES,
     FOCAL_PAD,
     PROCESSING_EXTENSION,
+    AwsStacTask,
     PrefixedS3ItemPath,
     _add_processing_extension,
     _calculate_indices,
@@ -597,7 +598,7 @@ _RASTER_MOD = "ldn.raster"
 TILE = (66, 22)
 YEAR = "2025"
 VERSION = "test"
-OWNER = "dep"
+REGION = "pacific"
 
 
 @pytest.fixture(autouse=False)
@@ -616,11 +617,10 @@ def test_build_pipeline_components_uses_public_url_base_for_full_path_prefix(moc
             YEAR,
             VERSION,
             "dep-public-staging",
-            OWNER,
+            REGION,
             "geomad",
             None,
             overwrite=True,
-            collection_url_root="https://example.com/collections",
             s3_client=MagicMock(),
             sensor="ls",
         )
@@ -644,11 +644,10 @@ def test_build_pipeline_components_itempath_key_prefix(mock_aws, bucket, source_
         YEAR,
         VERSION,
         bucket,
-        OWNER,
+        REGION,
         "geomad",
         source_coop_prefix,
         overwrite=True,
-        collection_url_root="https://example.com/collections",
         s3_client=MagicMock(),
         sensor="ls",
     )
@@ -665,11 +664,10 @@ def test_build_pipeline_components_returns_none_when_exists(mock_aws):
             YEAR,
             VERSION,
             "dep-public-staging",
-            OWNER,
+            REGION,
             "geomad",
             None,
             overwrite=False,
-            collection_url_root="https://example.com/collections",
             s3_client=MagicMock(),
             sensor="ls",
         )
@@ -684,11 +682,10 @@ def test_build_pipeline_components_proceeds_when_exists_and_overwrite(mock_aws):
             YEAR,
             VERSION,
             "dep-public-staging",
-            OWNER,
+            REGION,
             "geomad",
             None,
             overwrite=True,
-            collection_url_root="https://example.com/collections",
             s3_client=MagicMock(),
             sensor="ls",
         )
@@ -779,3 +776,52 @@ def test_crop_to_geobox_raises_for_another_pixel_grid():
     data = xr_zeros(geobox.pad(2), dtype="float32").to_dataset(name="a")
     with pytest.raises(ValueError, match="Incompatible grids"):
         crop_to_geobox(data, geobox.translate_pix(0.5, 0))
+
+
+def test_aws_stac_task_sets_the_buckets_collection():
+    """Items get the bucket's collection (e.g. 'ls_geomad' for both regions on Source.Coop), not the one named after
+    their prefix (e.g. 'ci_ls_geomad')."""
+    area = _non_am_geobox()
+    geometry = area.footprint("EPSG:4326").json
+    item = Item("ci_ls_geomad_001_001_2020", geometry, None, datetime(2020, 6, 30), {}, collection="ci_ls_geomad")
+    item.add_link(Link("collection", "https://example.com/collections/ci_ls_geomad"))
+    written = []
+    with patch("ldn.raster.AwsStacWriter", return_value=MagicMock(write=lambda item, item_id: written.append(item))):
+        task = AwsStacTask(
+            itempath=MagicMock(),
+            id=(1, 1),
+            area=area,
+            searcher=MagicMock(search=lambda area: []),
+            loader=MagicMock(load=lambda items, area: xr.Dataset(coords={"time": [0]})),
+            processor=MagicMock(process=lambda data: xr.Dataset()),
+            processing_software=[],
+            providers=[],
+            writer=MagicMock(write=lambda data, item_id: []),
+            stac_creator=MagicMock(process=lambda data, item_id: item),
+            collection_id="ls_geomad",
+            collection_url="https://example.com/collections/ls_geomad",
+        )
+    task.run()
+
+    [written_item] = written
+    assert written_item.collection_id == "ls_geomad"
+    assert [link.href for link in written_item.links if link.rel == "collection"] == [
+        "https://example.com/collections/ls_geomad"
+    ]
+
+
+def test_build_pipeline_components_refuses_non_pacific_in_dep_buckets():
+    """DEP's buckets only hold the Pacific."""
+    with pytest.raises(LdnError, match="only holds"):
+        build_pipeline_components(
+            TILE,
+            YEAR,
+            VERSION,
+            "dep-public-staging",
+            "non-pacific",
+            "geomad",
+            None,
+            overwrite=True,
+            s3_client=MagicMock(),
+            sensor="ls",
+        )
