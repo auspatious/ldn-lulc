@@ -714,6 +714,8 @@ class AwsStacTask(AreaTask):
         providers: list[Provider],
         writer: AwsDsCogWriter,
         stac_creator: StacCreator,
+        collection_id: str,
+        collection_url_root: str,
         update_item: Callable[[Item], None] | None = None,
         used_items: Callable[[ItemCollection], list[Item]] | None = None,
         logger: logging.Logger = logger,
@@ -726,6 +728,8 @@ class AwsStacTask(AreaTask):
         self.update_item = update_item
         self.used_items = used_items
         self.stac_creator = stac_creator
+        self.collection_id = collection_id
+        self.collection_url_root = collection_url_root
         self.stac_writer = AwsStacWriter(itempath)
 
     def run(self):
@@ -738,6 +742,13 @@ class AwsStacTask(AreaTask):
         paths = self.writer.write(output_data, self.id)
 
         stac_item = self.stac_creator.process(output_data, self.id)
+        # The bucket's collection (e.g. 'ls_geomad' for both regions on Source.Coop), not the one dep-tools names after
+        # the item's prefix (e.g. 'dep_ls_geomad').
+        stac_item.collection_id = self.collection_id
+        stac_item.remove_links("collection")
+        stac_item.add_link(
+            Link("collection", f"{self.collection_url_root}/{self.collection_id}", media_type="application/json")
+        )
         stac_item.bbox = _antimeridian_safe_bbox(self.area, stac_item.bbox)
         stac_item.geometry = _antimeridian_safe_geometry(self.area, stac_item.geometry)
         _add_processing_extension(stac_item, self.processing_software, self.providers)

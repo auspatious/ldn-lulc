@@ -48,7 +48,7 @@ class TestGetGeomadStacGeoparquetUrl:
             (
                 "us-west-2.opendata.source.coop",
                 f"https://s3.{MOCK_REGION}.amazonaws.com/us-west-2.opendata.source.coop/"
-                f"{SOURCE_COOP_PREFIX_GEOMAD}/dep_ls_geomad/{MOCK_VERSION}/dep_ls_geomad.parquet",
+                f"{SOURCE_COOP_PREFIX_GEOMAD}/ls_geomad/{MOCK_VERSION}/ls_geomad.parquet",
             ),
             (
                 "data.ldn.auspatious.com",
@@ -64,7 +64,6 @@ class TestGetGeomadStacGeoparquetUrl:
     def test_bucket_styles(self, bucket, expected):
         key = get_stac_geoparquet_key(
             bucket=bucket,
-            region="pacific",
             sensor="ls",
             dataset="geomad",
             version=MOCK_VERSION,

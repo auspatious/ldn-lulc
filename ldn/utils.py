@@ -171,29 +171,27 @@ def region_prefix(
     return product_key(bucket, dataset, dataset_prefix(region, sensor, dataset))
 
 
-def get_stac_geoparquet_key(
-    bucket: str,
-    region: Literal["pacific", "non-pacific"],
-    sensor: str,
-    dataset: Literal["geomad", "lulc"],
-    version: str,
-) -> str:
-    """Return the S3 key for a version's STAC-Geoparquet index (no bucket).
+def bucket_regions(bucket: str) -> list[Literal["pacific", "non-pacific"]]:
+    """The regions a bucket holds: both on Source.Coop, only the Pacific in DEP's buckets."""
+    return ["pacific", "non-pacific"] if is_bucket_source_coop(bucket) else ["pacific"]
 
-    Args:
-        bucket: The S3 bucket name.
-        region: The region, 'pacific' or 'non-pacific'.
-        sensor: Sensor identifier (e.g. 'ls').
-        dataset: The dataset type (e.g. 'geomad' or 'lulc').
-        version: Version string.
 
-    Returns:
-        S3 key string e.g. 'dep_ls_geomad/0-3-0/dep_ls_geomad.parquet',
-        or 'auspatious/geomad-sids/dep_ls_geomad/0-3-0/dep_ls_geomad.parquet' on Source.Coop.
+def collection_id(bucket: str, sensor: str, dataset: Literal["geomad", "lulc"]) -> str:
+    """ID of a bucket's collection for a dataset, which also names its STAC-Geoparquet index.
+
+    'ls_geomad' on Source.Coop, for both regions. 'dep_ls_geomad' in DEP's buckets, for the Pacific.
     """
-    return (
-        f"{region_prefix(bucket, region, sensor, dataset)}/{version}/{dataset_prefix(region, sensor, dataset)}.parquet"
-    )
+    return f"{sensor}_{dataset}" if is_bucket_source_coop(bucket) else dataset_prefix("pacific", sensor, dataset)
+
+
+def get_stac_geoparquet_key(bucket: str, sensor: str, dataset: Literal["geomad", "lulc"], version: str) -> str:
+    """Return the S3 key of a bucket's STAC-Geoparquet index for a dataset version (no bucket).
+
+    e.g. dep_ls_geomad/0-3-0/dep_ls_geomad.parquet
+         auspatious/geomad-sids/ls_geomad/0-3-0/ls_geomad.parquet   (Source.Coop, both regions)
+    """
+    name = collection_id(bucket, sensor, dataset)
+    return product_key(bucket, dataset, f"{name}/{version}/{name}.parquet")
 
 
 def get_stac_geoparquet_url(bucket: str, key: str) -> str:

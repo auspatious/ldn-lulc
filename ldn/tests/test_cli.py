@@ -124,11 +124,16 @@ class TestLoadStacDocs:
 
 class TestIndexToStacGeoparquet:
     @pytest.mark.parametrize(
-        "bucket,region,prefix",
+        "bucket,listed,index",
         [
-            ("dep-public-staging", "pacific", "dep_ls_geomad"),
-            ("dep-public-staging", "non-pacific", "ci_ls_geomad"),
-            ("us-west-2.opendata.source.coop", "pacific", "auspatious/geomad-sids/dep_ls_geomad"),
+            # DEP's buckets hold the Pacific.
+            ("dep-public-staging", ["dep_ls_geomad/0-0-1/"], "dep_ls_geomad/0-0-1/dep_ls_geomad.parquet"),
+            # Source.Coop holds both regions, in one index.
+            (
+                "us-west-2.opendata.source.coop",
+                ["auspatious/geomad-sids/dep_ls_geomad/0-0-1/", "auspatious/geomad-sids/ci_ls_geomad/0-0-1/"],
+                "auspatious/geomad-sids/ls_geomad/0-0-1/ls_geomad.parquet",
+            ),
         ],
     )
     @patch("ldn.cli.write_sync")
@@ -136,27 +141,25 @@ class TestIndexToStacGeoparquet:
     @patch("ldn.cli.rustac.store.S3Store")
     @patch("ldn.cli._load_stac_docs")
     @patch("ldn.cli._find_stac_items_s3")
-    def test_writes_the_regions_index(
-        self, mock_find, mock_load, mock_store, mock_get_cred, mock_write, bucket, region, prefix
+    def test_writes_the_buckets_index(
+        self, mock_find, mock_load, mock_store, mock_get_cred, mock_write, bucket, listed, index
     ):
-        """Only the region's version folder is listed (with a trailing slash, so '0-0-10' isn't), and its index is
-        written next to it."""
-        mock_find.return_value = ["key1.stac-item.json"]
-        mock_load.return_value = [{"id": "t1"}]
+        """The version folders of the regions in the bucket are listed (with a trailing slash, so '0-0-10' isn't), and
+        all their items go into the bucket's one index."""
+        mock_find.side_effect = lambda bucket, prefix: [f"{prefix}a.stac-item.json"]
+        mock_load.side_effect = lambda bucket, keys: [{"id": key} for key in keys]
 
         index_to_stac_geoparquet(
             dataset="geomad",
-            region=region,
             geomad_version="0-0-1",
             lulc_version="0-0-1",
             bucket=bucket,
             sensor="ls",
         )
 
-        mock_find.assert_called_once_with(bucket, f"{prefix}/0-0-1/")
-        owner_prefix = prefix.split("/")[-1]
-        assert mock_write.call_args[0][0] == f"{prefix}/0-0-1/{owner_prefix}.parquet"
-        assert mock_write.call_args[0][1] == [{"id": "t1"}]
+        assert [c.args for c in mock_find.call_args_list] == [(bucket, prefix) for prefix in listed]
+        assert mock_write.call_args[0][0] == index
+        assert mock_write.call_args[0][1] == [{"id": f"{prefix}a.stac-item.json"} for prefix in listed]
         assert mock_write.call_args.kwargs["store"] == mock_store.return_value
 
     @patch("ldn.cli.write_sync")
@@ -165,7 +168,6 @@ class TestIndexToStacGeoparquet:
         with pytest.raises(LdnError, match="No STAC items found"):
             index_to_stac_geoparquet(
                 dataset="geomad",
-                region="pacific",
                 geomad_version="0-0-1",
                 lulc_version="0-0-1",
                 bucket="dep-public-staging",

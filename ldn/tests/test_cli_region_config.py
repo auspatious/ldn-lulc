@@ -112,7 +112,7 @@ class TestPrintTasksRegionConfig:
 
 
 class TestIndexToStacGeoparquetRegionConfig:
-    """Verify index-to-stac-geoparquet wires bucket/region params correctly."""
+    """Verify index-to-stac-geoparquet wires the bucket param correctly."""
 
     BUCKET = "idx-bucket"
 
@@ -121,7 +121,7 @@ class TestIndexToStacGeoparquetRegionConfig:
     @patch("ldn.cli.rustac.store.S3Store")
     @patch("ldn.cli._load_stac_docs")
     @patch("ldn.cli._find_stac_items_s3")
-    def test_custom_bucket_and_region(
+    def test_custom_bucket(
         self,
         mock_find,
         mock_load,
@@ -129,7 +129,7 @@ class TestIndexToStacGeoparquetRegionConfig:
         mock_get_cred,
         mock_write,
     ):
-        """The bucket and the region's owner should be used in listing and write target."""
+        """A custom bucket is a DEP-style bucket: its Pacific items are listed and indexed."""
         mock_find.return_value = ["a.stac-item.json"]
         mock_load.return_value = [{"id": "item-1"}]
 
@@ -139,8 +139,6 @@ class TestIndexToStacGeoparquetRegionConfig:
                 "index-to-stac-geoparquet",
                 "--dataset",
                 "geomad",
-                "--region",
-                "non-pacific",
                 "--bucket",
                 self.BUCKET,
             ],
@@ -150,6 +148,6 @@ class TestIndexToStacGeoparquetRegionConfig:
         mock_find.assert_called_once()
         find_bucket, find_prefix = mock_find.call_args.args
         assert find_bucket == self.BUCKET
-        assert find_prefix == f"ci_ls_geomad/{GEOMAD_VERSION}/"
+        assert find_prefix == f"dep_ls_geomad/{GEOMAD_VERSION}/"
         mock_write.assert_called_once()
-        assert mock_write.call_args[0][0] == f"ci_ls_geomad/{GEOMAD_VERSION}/ci_ls_geomad.parquet"
+        assert mock_write.call_args[0][0] == f"dep_ls_geomad/{GEOMAD_VERSION}/dep_ls_geomad.parquet"

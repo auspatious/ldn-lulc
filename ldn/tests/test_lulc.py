@@ -16,14 +16,14 @@ from ldn.utils import LdnError
 
 
 class TestGeomadSearcher:
-    def test_source_coop_reads_the_regions_index_with_padded_id(self):
-        """Non-Pacific tile on Source.Coop reads its region's index, with the writer's zero-padded ID."""
+    def test_source_coop_reads_the_buckets_index_with_padded_id(self):
+        """Non-Pacific tile on Source.Coop reads the index of both regions, with the writer's zero-padded ID."""
         searcher = GeomadSearcher("us-west-2.opendata.source.coop", "non-pacific", "ls", "0-2-1", "2020", (334, 92), 0)
         assert searcher._item_id == "ci_ls_geomad_334_092_2020"
-        assert searcher._url.endswith("/auspatious/geomad-sids/ci_ls_geomad/0-2-1/ci_ls_geomad.parquet")
+        assert searcher._url.endswith("/auspatious/geomad-sids/ls_geomad/0-2-1/ls_geomad.parquet")
 
-    def test_dep_reads_the_regions_index(self):
-        """Pacific tile on DEP reads the Pacific owner's index."""
+    def test_dep_reads_the_buckets_index(self):
+        """Pacific tile on DEP reads its Pacific index."""
         searcher = GeomadSearcher("dep-public-staging", "pacific", "ls", "0-2-1", "2020", (58, 43), 0)
         assert searcher._item_id == "dep_ls_geomad_058_043_2020"
         assert searcher._url.endswith("/dep-public-staging/dep_ls_geomad/0-2-1/dep_ls_geomad.parquet")

@@ -47,6 +47,7 @@ from ldn.utils import (
     SOURCE_COOP_BUCKET,
     SOURCE_COOP_PREFIX_LULC,
     LdnError,
+    collection_id,
     get_public_url_base,
     get_stac_geoparquet_key,
     get_stac_geoparquet_url,
@@ -91,7 +92,8 @@ class GeomadSearcher(Searcher):
             gap_fill_years: Years either side of year to also search, 0 for none.
         """
         super().__init__()
-        key = get_stac_geoparquet_key(geomad_bucket, region, sensor, GEOMAD_DATASET_ID, geomad_version)
+        # The bucket's index, e.g. 'ls_geomad' (both regions) on Source.Coop. Item IDs start with the region's prefix.
+        key = get_stac_geoparquet_key(geomad_bucket, sensor, GEOMAD_DATASET_ID, geomad_version)
         self._url = get_stac_geoparquet_url(geomad_bucket, key)
         grid = get_gridspec(region)
         padded_geobox = grid.tile_geobox(tile_id_tuple).pad(FOCAL_PAD)
@@ -614,6 +616,8 @@ def run_classify_task(
                     "xarray",
                     "scikit-learn",
                 ],
+                collection_id=collection_id(output_bucket, sensor, LULC_DATASET_ID),
+                collection_url_root=collection_url_root,
                 update_item=partial(_add_lulc_stac_metadata, model_path=model_path, nodata_value=nodata_value),
                 used_items=processor.used_items,
                 logger=logger,

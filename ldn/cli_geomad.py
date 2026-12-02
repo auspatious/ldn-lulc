@@ -26,6 +26,7 @@ from ldn.utils import (
     SENSOR,
     SOURCE_COOP_BUCKET,
     SOURCE_COOP_PREFIX_GEOMAD,
+    collection_id,
     get_public_url_base,
     is_bucket_source_coop,
     parse_tile_id,
@@ -265,6 +266,8 @@ def run(
                 loader=loader,
                 processor=processor,
                 providers=stac_providers(GEOMAD_DATASET_ID, _is_source_coop),
+                collection_id=collection_id(bucket, sensor, GEOMAD_DATASET_ID),
+                collection_url_root=collection_url_root,
                 processing_software=[
                     "ldn",
                     "dep-tools",

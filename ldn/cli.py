@@ -24,6 +24,7 @@ from ldn.utils import (
     SENSOR,
     SOURCE_COOP_BUCKET,
     LdnError,
+    bucket_regions,
     get_public_url_base,
     get_stac_geoparquet_key,
     get_stac_geoparquet_url,
@@ -211,35 +212,31 @@ def _load_stac_docs(bucket: str, keys: list[str]) -> list[dict]:
 @app.command()
 def index_to_stac_geoparquet(
     dataset: Literal["geomad", "lulc"] = typer.Option(..., help="Dataset type to index: 'geomad', or 'lulc'."),
-    region: Literal["pacific", "non-pacific"] = typer.Option(
-        ..., help="Region to index. Each region has its own index, under its prefix (e.g. 'dep_ls_geomad')."
-    ),
     geomad_version: str = typer.Option(GEOMAD_VERSION, help="Version string for GeoMAD dataset."),
     lulc_version: str = typer.Option(LULC_VERSION, help="Version string for LULC dataset."),
     bucket: Annotated[str, typer.Option(help="S3 bucket for data.")] = SOURCE_COOP_BUCKET,
     sensor: str = typer.Option(SENSOR, help="Sensor name, e.g. 'ls' for Landsat."),
 ) -> None:
-    """Build a STAC-Geoparquet index of a region's STAC items for a dataset version.
+    """Build a bucket's STAC-Geoparquet index of a dataset version, from the STAC items of the regions it holds.
 
-    Reads the STAC items under the region's prefix (e.g. 'dep_ls_geomad/0-3-0/') and writes the index next to
-    them (e.g. 'dep_ls_geomad/0-3-0/dep_ls_geomad.parquet').
+    On Source.Coop, one index for both regions (e.g. 'auspatious/geomad-sids/ls_geomad/0-3-0/ls_geomad.parquet'). In
+    DEP's buckets, one for the Pacific (e.g. 'dep_ls_geomad/0-3-0/dep_ls_geomad.parquet').
 
     Args:
         dataset: Which dataset to index, e.g. 'geomad' or 'lulc'.
-        region: Which region to index, 'pacific' or 'non-pacific'.
         geomad_version: Version string for GeoMAD dataset (used in S3 key paths).
         lulc_version: Version string for LULC dataset (used in S3 key paths).
         bucket: S3 bucket to read from and write to. Defaults to Source.Coop.
         sensor: Sensor name, e.g. 'ls' for Landsat.
     """
     version = version_for_dataset(dataset, geomad_version, lulc_version)
-    prefix = f"{region_prefix(bucket, region, sensor, dataset)}/{version}/"
-    parquet_key = get_stac_geoparquet_key(bucket, region, sensor, dataset, version)
+    prefixes = [f"{region_prefix(bucket, region, sensor, dataset)}/{version}/" for region in bucket_regions(bucket)]
+    parquet_key = get_stac_geoparquet_key(bucket, sensor, dataset, version)
 
-    logger.info(f"Listing STAC items under '{prefix}'")
-    keys = _find_stac_items_s3(bucket, prefix)
+    logger.info(f"Listing STAC items under {prefixes}")
+    keys = [key for prefix in prefixes for key in _find_stac_items_s3(bucket, prefix)]
     if not keys:
-        raise LdnError(f"No STAC items found under '{prefix}', cannot build index.")
+        raise LdnError(f"No STAC items found under {prefixes}, cannot build index.")
     logger.info(f"Loading {len(keys)} STAC items")
     docs = _load_stac_docs(bucket, keys)
 

@@ -7,7 +7,7 @@
 # 4. Train a single model for both regions (in notebooks/training_data/1_Train_Model.ipynb)
 # 5. Run LULC classification for all tiles/years
 # 6. Run index LULC (STAC-Geoparquet)
-# 7. Create collection JSONs per dataset
+# 7. Create collection JSONs per dataset (only for Source.Coop, dep-stac manages DEP collections)
 # 8. Visualisation app directly reads STAC-Geoparquets and COGs
 
 # You need to manually set AWS_PROFILE first.
@@ -88,18 +88,9 @@ index-geomad-test-dep-staging:
 	ldn index-to-stac-geoparquet \
 	--dataset geomad \
 	--geomad-version 0-3-1-test \
-	--region pacific \
 	--bucket $(DEP_STAGING_BUCKET);
 
-# TODO: Collections in this repo are just for Source.Coop. DEP collections are controlled by dep-stac.
-collection-geomad-test-dep-staging:
-	ldn collection create-collection \
-	--dataset geomad \
-	--geomad-version 0-3-1-test \
-	--url-root="https://stac.staging.digitalearthpacific.io" \
-	--region pacific \
-	--bucket $(DEP_STAGING_BUCKET) \
-	--has-stac-api;
+# Collections in this repo are just for Source.Coop. DEP collections are managed by dep-stac.
 
 
 #### Training Data
@@ -197,13 +188,6 @@ index-lulc-test-dep-staging:
 	ldn index-to-stac-geoparquet \
 	--dataset lulc \
 	--lulc-version 0-2-2 \
-	--region pacific \
-	--bucket $(DEP_STAGING_BUCKET);
-index-lulc-test-dep-staging-ci:
-	ldn index-to-stac-geoparquet \
-	--dataset lulc \
-	--lulc-version 0-2-2 \
-	--region non-pacific \
 	--bucket $(DEP_STAGING_BUCKET);
 
 # Visualisation app.

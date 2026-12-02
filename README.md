@@ -438,23 +438,22 @@ Data products:
 1. https://source.coop/auspatious/geomad-sids
 2. https://source.coop/auspatious/lulc-sids
 
-Each region has its own folder, with its own index and collection, the same as in DEP's buckets. The two regions' grids
-have tiles with the same x/y, so their item IDs start with the region's prefix (`dep` for the Pacific, `ci` otherwise)
-to keep them apart. The LULC model, and its training and test data, are for both regions, so they are at the root of
+Each region has its own folder of items, and one index and one collection cover both regions (`ls_geomad`). DEP's
+buckets only have the Pacific, with its own index and collection (`dep_ls_geomad`). The two regions' grids have tiles
+with the same x/y, so their item IDs start with the region's prefix (`dep` for the Pacific, `ci` otherwise) to keep
+them apart. The LULC model, and its training and test data, are for both regions, so they are at the root of
 the LULC product (`auspatious/lulc-sids/models/`, `training_data/` and `test_data/`). See
 [README_Source.Coop.md](https://github.com/auspatious/ldn-lulc/blob/main/README_Source.Coop.md) for more details.
 
 
 #### STAC GeoParquet Index
 
-Each region has an index for each version. You can query it directly. You do not have to download the full catalog.
+There is one index for the two regions in each version. You can query it directly. You do not have to download the full
+catalog.
 
 ```
-https://data.source.coop/auspatious/geomad-sids/dep_ls_geomad/{version}/dep_ls_geomad.parquet
-https://data.source.coop/auspatious/geomad-sids/ci_ls_geomad/{version}/ci_ls_geomad.parquet
+https://data.source.coop/auspatious/geomad-sids/ls_geomad/0-2-1/ls_geomad.parquet
 ```
-
-Versions up to 0-2-1 also have one index for both regions, `ls_geomad/{version}/ls_geomad.parquet`.
 
 #### How to use this product in Python
 
@@ -465,7 +464,7 @@ from odc.stac import load
 from rustac import search_sync
 from pystac import Item
 
-url = "https://data.source.coop/auspatious/geomad-sids/dep_ls_geomad/0-2-1/dep_ls_geomad.parquet"  # Pacific
+url = "https://data.source.coop/auspatious/geomad-sids/ls_geomad/0-2-1/ls_geomad.parquet"
 bbox = [166.0, -22.5, 167.0, -21.5]  # Subset of New Caledonia example
 
 search_items = search_sync(url, bbox=bbox, datetime="2023")
@@ -534,6 +533,13 @@ Every command's bucket options (`--bucket`, `--geomad-bucket`, `--output-bucket`
 (`us-west-2.opendata.source.coop`). Pass a DEP bucket to use it instead. The Make targets use `DEP_STAGING_BUCKET` and
 `SOURCE_COOP_BUCKET`, which can be overridden, e.g. `make index-lulc-test-dep-staging DEP_STAGING_BUCKET=dep-public-staging`.
 The Argo workflows set their buckets as workflow parameters.
+
+The bucket decides which regions it holds, and where `index-to-stac-geoparquet` and `collection create` write:
+
+| Bucket | Regions | STAC-Geoparquet and Collection location |
+| - | - | - |
+| Source.Coop | Pacific & Non-Pacific | `ls_lulc` or `ls_geomad` folder at the root of the product |
+| DEP (staging and prod) | Pacific only | STAC-Geoparquet in the `dep_ls_lulc` or `dep_ls_geomad` folder. Collections are managed by [dep-stac](https://github.com/digitalearthpacific/dep-stac), so `collection create` refuses DEP buckets. |
 
 **4. Get AWS access**
 
