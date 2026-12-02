@@ -112,6 +112,10 @@ jobs:
           target: final
           load: true
           tags: ldn-lulc:latest
+          # The tag pushed below: <version> for releases, otherwise <version>-<short sha>.
+          build-args: |
+            COMMIT=${{ github.sha }}
+            IMAGE_TAG=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.get_version.outputs.VERSION }}${{ github.event_name != 'release' && format('-{0}', steps.get_version.outputs.SHORT_SHA) || '' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
