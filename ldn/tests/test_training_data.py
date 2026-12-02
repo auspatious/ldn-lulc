@@ -360,25 +360,25 @@ class TestTrainingDataKey:
                 "us-west-2.opendata.source.coop",
                 "013_050",
                 "pacific",
-                "auspatious/lulc-sids/training_data/0-0-1/pacific/013/050/2020/samples.csv",
+                "auspatious/lulc-sids/ls_lulc/training_data/0-0-1/pacific/013/050/2020/samples.csv",
             ),
             (
                 "us-west-2.opendata.source.coop",
                 "119_126",
                 "non-pacific",
-                "auspatious/lulc-sids/training_data/0-0-1/non-pacific/119/126/2020/samples.csv",
+                "auspatious/lulc-sids/ls_lulc/training_data/0-0-1/non-pacific/119/126/2020/samples.csv",
             ),
-            # Only Source.Coop should be used, but another bucket gets the same layout at its root.
+            # DEP's buckets only hold the Pacific.
             (
                 "dep-public-staging",
                 "013_050",
                 "pacific",
-                "training_data/0-0-1/pacific/013/050/2020/samples.csv",
+                "dep_ls_lulc/training_data/0-0-1/pacific/013/050/2020/samples.csv",
             ),
         ],
     )
-    def test_written_to_the_lulc_product_root(self, monkeypatch, bucket, tile_id, region, key):
-        """Training data is for the model of both regions, so it is at the root of the LULC product, split by region."""
+    def test_written_to_the_lulc_collection_folder(self, monkeypatch, bucket, tile_id, region, key):
+        """Training data is in the bucket's LULC collection folder, with the model, split by region."""
         monkeypatch.setattr("ldn.training_data.object_exists", lambda bucket, key: False)
         keys = []
         monkeypatch.setattr("ldn.training_data.make_training_data", lambda *args: keys.append(args[8]))
@@ -400,3 +400,16 @@ class TestTrainingDataKey:
         )
 
         assert keys == [key]
+
+    def test_refuses_non_pacific_in_dep_buckets(self):
+        """DEP's buckets only hold the Pacific."""
+        with pytest.raises(LdnError, match="only holds"):
+            generate_training_data(
+                tile_id="119_126",
+                year="2020",
+                region="non-pacific",
+                geomad_bucket="dep-public-staging",
+                output_bucket="dep-public-staging",
+                country_name="Belize",
+                country_code="BLZ",
+            )

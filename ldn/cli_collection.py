@@ -23,11 +23,11 @@ from ldn.utils import (
     SOURCE_COOP_BUCKET,
     LdnError,
     collection_id,
+    collection_key,
     get_public_url_base,
     get_stac_geoparquet_key,
     is_bucket_source_coop,
     load_stac_geoparquet_features,
-    product_key,
     source_coop_prefix,
     version_for_dataset,
 )
@@ -169,7 +169,7 @@ def create_collection(
 
     collection.validate()
 
-    key = product_key(bucket, dataset, f"{_collection_id}/collection.json")
+    key = collection_key(bucket, sensor, dataset, "collection.json")
 
     s3_client.put_object(
         Bucket=bucket,

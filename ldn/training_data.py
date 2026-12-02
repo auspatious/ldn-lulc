@@ -49,9 +49,10 @@ from ldn.utils import (
     TRAINING_DATA_VERSION,
     WGS84,
     LdnError,
+    check_bucket_region,
+    collection_key,
     get_public_url_base,
     parse_tile_id,
-    product_key,
 )
 
 logger = logging.getLogger(__name__)
@@ -666,8 +667,7 @@ def make_training_data(
 
     End-to-end pipeline: loads GeoMAD (from any bucket), loads the 2 or 3 LULC products with data for the year,
     finds agreement (with the ANCHOR_YEAR agreement as a vote in other years), samples, extracts band values, filters
-    outliers, and writes results locally and to S3 (the root of the LULC product in the output bucket, which should be
-    Source.Coop).
+    outliers, and writes results locally and to S3 (the output bucket's LULC collection folder).
 
     Args:
         tile_id: Grid tile identifier (e.g. "058_043").
@@ -778,8 +778,8 @@ def generate_training_data(
     output_bucket: Annotated[
         str,
         typer.Option(
-            help="S3 bucket for output data. Only use the Source.Coop bucket: training and test data are for the model "
-            "of both regions, so they go at the root of the Source.Coop LULC product."
+            help="S3 bucket for output data, written to its LULC collection folder (e.g. 'ls_lulc/training_data' on "
+            "Source.Coop, 'dep_ls_lulc/training_data' in DEP's buckets, which only hold the Pacific)."
         ),
     ] = SOURCE_COOP_BUCKET,
     # TODO: Refactor so country data doesn't need to be passed. Not sure how.
@@ -795,10 +795,10 @@ def generate_training_data(
     ),
 ):
     """Generate training or test data for LULC classification.
-    Read GeoMAD from any bucket, and write the data to the root of the LULC product in the output bucket (e.g.
-    'auspatious/lulc-sids/training_data/'), since it is for the model of both regions. Recommend to use the Source.Coop
-    bucket for the output.
+    Read GeoMAD from any bucket, and write the data to the output bucket's LULC collection folder (e.g.
+    'auspatious/lulc-sids/ls_lulc/training_data/' on Source.Coop, 'dep_ls_lulc/training_data/' in DEP's buckets).
     """
+    check_bucket_region(output_bucket, region)
     country_of_interest = {country_name: country_code}
     # Other years have at most 1 LULC product, so nothing to agree with. Fail before any S3 checks or loading.
     if not 2017 <= int(year) <= 2021:
@@ -838,8 +838,8 @@ def generate_training_data(
     # Zero padded indexes
     tile_prefix = f"{data_dir}/{data_version}/{region}/{tile_id_x:03d}/{tile_id_y:03d}"
     file_prefix = f"{tile_prefix}/{year}/samples"
-    # Training and test data are for the model of both regions, so they are at the root of the LULC product.
-    output_key = product_key(output_bucket, LULC_DATASET_ID, f"{file_prefix}.csv")
+    # In the bucket's LULC collection folder, with the model, e.g. 'ls_lulc' (both regions) on Source.Coop.
+    output_key = collection_key(output_bucket, sensor, LULC_DATASET_ID, f"{file_prefix}.csv")
 
     if not overwrite:
         logger.info(f"Overwrite is False, checking if object exists at s3://{output_bucket}/{output_key}")
@@ -853,7 +853,7 @@ def generate_training_data(
         logger.info("Overwrite is True, proceeding with processing.")
 
     # Other years use the ANCHOR_YEAR agreement as a vote, so only make them for tiles that have ANCHOR_YEAR samples.
-    anchor_key = product_key(output_bucket, LULC_DATASET_ID, f"{tile_prefix}/{ANCHOR_YEAR}/samples.csv")
+    anchor_key = collection_key(output_bucket, sensor, LULC_DATASET_ID, f"{tile_prefix}/{ANCHOR_YEAR}/samples.csv")
     if year != ANCHOR_YEAR and not object_exists(output_bucket, anchor_key):
         raise LdnError(f"No {ANCHOR_YEAR} samples at s3://{output_bucket}/{anchor_key}. Generate {ANCHOR_YEAR} first.")
 

@@ -151,11 +151,8 @@ def source_coop_prefix(dataset_id: Literal["geomad", "lulc"]) -> str:
 def product_key(bucket: str, dataset: Literal["geomad", "lulc"], path: str) -> str:
     """S3 key of a path in a dataset's product: under the product's prefix on Source.Coop, otherwise unchanged.
 
-    A path at the product's root is for both regions, e.g. the LULC model, training and test data. Only use the
-    Source.Coop bucket for those.
-
-    e.g. auspatious/lulc-sids/models/0-2-2/lulc_random_forest_model.joblib   (Source.Coop)
-         models/0-2-2/lulc_random_forest_model.joblib                        (other buckets)
+    e.g. auspatious/geomad-sids/dep_ls_geomad   (Source.Coop)
+         dep_ls_geomad                          (other buckets)
     """
     return f"{source_coop_prefix(dataset)}/{path}" if is_bucket_source_coop(bucket) else path
 
@@ -190,14 +187,24 @@ def collection_id(bucket: str, sensor: str, dataset: Literal["geomad", "lulc"]) 
     return f"{sensor}_{dataset}" if is_bucket_source_coop(bucket) else dataset_prefix("pacific", sensor, dataset)
 
 
+def collection_key(bucket: str, sensor: str, dataset: Literal["geomad", "lulc"], path: str) -> str:
+    """S3 key of a path in the bucket's collection folder, for files of all the regions in the bucket.
+
+    The STAC-Geoparquet indexes, the collection, and for LULC the model, training and test data are here.
+
+    e.g. dep_ls_lulc/models/0-2-2/lulc_random_forest_model.joblib
+         auspatious/lulc-sids/ls_lulc/models/0-2-2/lulc_random_forest_model.joblib   (Source.Coop, both regions)
+    """
+    return product_key(bucket, dataset, f"{collection_id(bucket, sensor, dataset)}/{path}")
+
+
 def get_stac_geoparquet_key(bucket: str, sensor: str, dataset: Literal["geomad", "lulc"], version: str) -> str:
     """Return the S3 key of a bucket's STAC-Geoparquet index for a dataset version (no bucket).
 
     e.g. dep_ls_geomad/0-3-0/dep_ls_geomad.parquet
          auspatious/geomad-sids/ls_geomad/0-3-0/ls_geomad.parquet   (Source.Coop, both regions)
     """
-    name = collection_id(bucket, sensor, dataset)
-    return product_key(bucket, dataset, f"{name}/{version}/{name}.parquet")
+    return collection_key(bucket, sensor, dataset, f"{version}/{collection_id(bucket, sensor, dataset)}.parquet")
 
 
 def get_stac_geoparquet_url(bucket: str, key: str) -> str:

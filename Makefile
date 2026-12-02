@@ -95,8 +95,8 @@ index-geomad-test-dep-staging:
 
 #### Training Data
 # Geomad version: 0-2-1 in DEP staging and Source.Coop. 0-3-0 in DEP prod.
-# Training and test samples for a list of tiles (both regions), written to the root of the Source.Coop LULC product.
-# Recommended: Only use the Source.Coop bucket for them.
+# Training and test samples for a list of tiles (both regions), written to ls_lulc/training_data in the Source.Coop LULC
+# product, with the model.
 define generate_samples
 	for site in $(1); do \
 		tile_id=$$(echo $$site | cut -d: -f1); \
@@ -134,7 +134,7 @@ training-data-generate-years:
 
 #### Make the model using ldn-lulc/notebooks/1_Train_Model.ipynb
 
-# Frozen held-out test set. Never train on this. Written to test_data/ at the root of the Source.Coop LULC product.
+# Frozen held-out test set. Never train on this. Written to ls_lulc/test_data in the Source.Coop LULC product.
 test-data-generate:
 	$(call generate_samples,$(TEST_TILES),test,2020)
 

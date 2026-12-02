@@ -9,6 +9,7 @@ from ldn.utils import (
     SOURCE_COOP_PREFIX_LULC,
     SOURCE_COOP_URL,
     LdnError,
+    collection_key,
     dataset_prefix,
     get_pathstyle_url_base,
     get_public_url_base,
@@ -16,7 +17,6 @@ from ldn.utils import (
     get_stac_geoparquet_url,
     parse_tile_id,
     parse_years,
-    product_key,
     source_coop_prefix,
     version_for_dataset,
 )
@@ -255,10 +255,10 @@ def test_dataset_prefix(region, expected):
 @pytest.mark.parametrize(
     "bucket,key",
     [
-        ("us-west-2.opendata.source.coop", "auspatious/lulc-sids/models/0-2-2/model.joblib"),
-        ("dep-public-staging", "models/0-2-2/model.joblib"),
+        ("us-west-2.opendata.source.coop", "auspatious/lulc-sids/ls_lulc/models/0-2-2/model.joblib"),
+        ("dep-public-staging", "dep_ls_lulc/models/0-2-2/model.joblib"),
     ],
 )
-def test_product_key(bucket, key):
-    """On Source.Coop a path is under the product's prefix, e.g. the LULC model at the root of the LULC product."""
-    assert product_key(bucket, "lulc", "models/0-2-2/model.joblib") == key
+def test_collection_key(bucket, key):
+    """Files of all a bucket's regions (e.g. the LULC model) are in its collection folder."""
+    assert collection_key(bucket, "ls", "lulc", "models/0-2-2/model.joblib") == key

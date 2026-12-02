@@ -183,8 +183,9 @@ The datasets are for this workflow:
 
 For each tile and year, the pipeline finds where the source LULC products with data for that year agree. Then it takes samples from this agreement map.
 
-The training data is for the model of both regions, so it is at the root of the Source.Coop LULC product, split by
-region: https://source.coop/auspatious/lulc-sids/training_data. Versions before this layout are on DEP staging:
+The training data is in the LULC collection folder, with the model, split by region:
+https://source.coop/auspatious/lulc-sids/ls_lulc/training_data (both regions). Versions before this layout are on DEP
+staging:
 https://dep-public-staging.s3.us-west-2.amazonaws.com/index.html?prefix=dep_ls_lulc/training_data/
 
 1. The pipeline loads each product onto the GeoMAD grid of the tile, and applies a quality filter:
@@ -201,9 +202,9 @@ https://dep-public-staging.s3.us-west-2.amazonaws.com/index.html?prefix=dep_ls_l
 3. It takes a stratified random sample from the agreement map, only where there is valid GeoMAD data. Each class gets a share of 2,100 points by area, clipped to a minimum and maximum for the class (`CLASS_SAMPLE_N_RANGE`): 300 to 500 for tree cover and water, and 500 to 1,000 for the other classes. A class with fewer pixels gives all of them. The easy classes are capped so they don't take most of the points, and the hard classes (cropland, wetland, other) get more.
 4. It gets the model features (see [Model features](#model-features)) at each sample point.
 5. It removes the samples that have NaN feature values. The code also has a K-Means outlier filter for each class, which removes the samples furthest from the class centroid. This filter is disabled until an ablation study shows if it makes the model better.
-6. It writes GeoJSON and CSV locally, and CSV to S3, at the root of the LULC product in `--output-bucket`:
-   `auspatious/lulc-sids/training_data/{version}/{region}/{x}/{y}/{year}/samples.csv` on Source.Coop. Only use the
-   Source.Coop bucket for it.
+6. It writes GeoJSON and CSV locally, and CSV to S3, in the LULC collection folder of `--output-bucket`:
+   `auspatious/lulc-sids/ls_lulc/training_data/{version}/{region}/{x}/{y}/{year}/samples.csv` on Source.Coop, or
+   `dep_ls_lulc/training_data/...` in DEP's buckets (Pacific only).
 
 Some tiles cross the antimeridian (for example, parts of Kiribati and Fiji). For these tiles, the pipeline splits the country geometries at 180 degrees. It loads and reprojects the LULC products in an east half and a west half, and then merges the halves.
 
@@ -221,12 +222,12 @@ The Pacific training tiles were selected by hand to include the main environment
 
 #### 2. Test data
 
-https://source.coop/auspatious/lulc-sids/test_data. Versions before this layout are on DEP staging:
+https://source.coop/auspatious/lulc-sids/ls_lulc/test_data. Versions before this layout are on DEP staging:
 https://dep-public-staging.s3.us-west-2.amazonaws.com/index.html?prefix=dep_ls_lulc/test_data/
 
 The test data is a frozen set of held-out tiles (`TEST_TILES` in `ldn/training_data.py`). It is only for comparing data and model versions. Do not train a model with it. `--split train` does not make these tiles.
 
-Make the test data with `make test-data-generate` (`--split test`). It uses a fixed random seed, and is written to `auspatious/lulc-sids/test_data/{TEST_DATA_VERSION}/{region}/` on Source.Coop. It cannot be overwritten. To make it again, change `TEST_DATA_VERSION`. Human or AI validation of the LULC outputs is a different dataset, made later.
+Make the test data with `make test-data-generate` (`--split test`). It uses a fixed random seed, and is written to `auspatious/lulc-sids/ls_lulc/test_data/{TEST_DATA_VERSION}/{region}/` on Source.Coop. It cannot be overwritten. To make it again, change `TEST_DATA_VERSION`. Human or AI validation of the LULC outputs is a different dataset, made later.
 
 The number of tiles to use (the Pacific has about 517 tiles and the non-Pacific region about 300, all with SIDS land):
 
@@ -441,8 +442,8 @@ Data products:
 Each region has its own folder of items, and one index and one collection cover both regions (`ls_geomad`). DEP's
 buckets only have the Pacific, with its own index and collection (`dep_ls_geomad`). The two regions' grids have tiles
 with the same x/y, so their item IDs start with the region's prefix (`dep` for the Pacific, `ci` otherwise) to keep
-them apart. The LULC model, and its training and test data, are for both regions, so they are at the root of
-the LULC product (`auspatious/lulc-sids/models/`, `training_data/` and `test_data/`). See
+them apart. The LULC model and its training and test data are in the collection folder too
+(`auspatious/lulc-sids/ls_lulc/models/`, `training_data/` and `test_data/`). See
 [README_Source.Coop.md](https://github.com/auspatious/ldn-lulc/blob/main/README_Source.Coop.md) for more details.
 
 
@@ -538,7 +539,7 @@ The bucket decides which regions it holds, and where `index-to-stac-geoparquet` 
 
 | Bucket | Regions | STAC-Geoparquet and Collection location |
 | - | - | - |
-| Source.Coop | Pacific & Non-Pacific | `ls_lulc` or `ls_geomad` folder at the root of the product |
+| Source.Coop | Pacific & Non-Pacific | `ls_lulc` or `ls_geomad` folder in the product |
 | DEP (staging and prod) | Pacific only | STAC-Geoparquet in the `dep_ls_lulc` or `dep_ls_geomad` folder. Collections are managed by [dep-stac](https://github.com/digitalearthpacific/dep-stac), so `collection create` refuses DEP buckets. |
 
 **4. Get AWS access**
