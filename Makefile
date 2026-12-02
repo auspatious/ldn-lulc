@@ -157,17 +157,17 @@ print-tasks-lulc-2000-non-pacific:
 # Classify
 
 # Classify all test tiles for 2020, the year of the test labels (score with notebooks/LULC_Testing/LULC_Test.ipynb).
-# Pacific GeoMAD is read from DEP staging (dep_ls_geomad) and written to dep_ls_lulc. Non-Pacific GeoMAD is read from
-# Source.Coop (ci_ls_geomad) and written to ci_ls_lulc.
+# Pacific GeoMAD is read from and LULC written to DEP staging. Non-Pacific is read from and written to Source.Coop, since
+# DEP's buckets only hold the Pacific.
 # Use local model to avoid 650 MB download from S3 per tile
 lulc-predict-test:
 	for site in $(TEST_TILES); do \
 		tile_id=$$(echo $$site | cut -d: -f1); \
 		region=$$(echo $$site | cut -d: -f2); \
 		if [ "$$region" = pacific ]; then \
-			geomad_args="--geomad-bucket $(DEP_STAGING_BUCKET)"; \
+			bucket=$(DEP_STAGING_BUCKET); \
 		else \
-			geomad_args="--geomad-bucket $(SOURCE_COOP_BUCKET)"; \
+			bucket=$(SOURCE_COOP_BUCKET); \
 		fi; \
 		for year in 2020; do \
 			ldn lulc run \
@@ -176,8 +176,8 @@ lulc-predict-test:
 				--region $$region \
 				--version 0-2-2 \
 				--geomad-version 0-2-1 \
-				$$geomad_args \
-				--output-bucket $(DEP_STAGING_BUCKET) \
+				--geomad-bucket $$bucket \
+				--output-bucket $$bucket \
 				--model-path="/Users/wj/Projects/ldn-lulc/ldn-lulc/ldn/models/0-2-2/lulc_random_forest_model.joblib" \
 				--no-overwrite; \
 		done; \

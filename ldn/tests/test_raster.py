@@ -812,3 +812,21 @@ def test_aws_stac_task_sets_the_buckets_collection():
     assert [link.href for link in written_item.links if link.rel == "collection"] == [
         "https://example.com/collections/ls_geomad"
     ]
+
+
+def test_build_pipeline_components_refuses_non_pacific_in_dep_buckets():
+    """DEP's buckets only hold the Pacific."""
+    with pytest.raises(LdnError, match="only holds"):
+        build_pipeline_components(
+            TILE,
+            YEAR,
+            VERSION,
+            "dep-public-staging",
+            "non-pacific",
+            "geomad",
+            None,
+            overwrite=True,
+            collection_url_root="https://example.com/collections",
+            s3_client=MagicMock(),
+            sensor="ls",
+        )

@@ -176,6 +176,12 @@ def bucket_regions(bucket: str) -> list[Literal["pacific", "non-pacific"]]:
     return ["pacific", "non-pacific"] if is_bucket_source_coop(bucket) else ["pacific"]
 
 
+def check_bucket_region(bucket: str, region: Literal["pacific", "non-pacific"]) -> None:
+    """Raise LdnError if the bucket doesn't hold the region, e.g. non-Pacific outputs in DEP's buckets."""
+    if region not in bucket_regions(bucket):
+        raise LdnError(f"{bucket} only holds {bucket_regions(bucket)}, not {region}. Write {region} to Source.Coop.")
+
+
 def collection_id(bucket: str, sensor: str, dataset: Literal["geomad", "lulc"]) -> str:
     """ID of a bucket's collection for a dataset, which also names its STAC-Geoparquet index.
 

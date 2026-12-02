@@ -45,7 +45,7 @@ spec:
         value: "dep-public-staging" # DEP Staging
         # value: "dep-public-data" # DEP Prod
       - name: region
-        value: "all" # "all", "pacific", or "non-pacific"
+        value: "pacific" # "all", "pacific", or "non-pacific". DEP's buckets only hold the Pacific: use Source.Coop for the rest.
       - name: years
         # value: "2000-2025"
         value: "2000,2010,2020" # Only used by print-tasks, which is off for the test tile run.

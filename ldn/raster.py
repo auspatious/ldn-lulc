@@ -36,6 +36,7 @@ from ldn.utils import (
     REGION_PREFIXES,
     WGS84,
     LdnError,
+    check_bucket_region,
     get_public_url_base,
     source_coop_prefix,
 )
@@ -507,6 +508,7 @@ def build_pipeline_components(
 
     Returns None if the item already exists and overwrite is False.
     """
+    check_bucket_region(bucket, region)
     full_path_prefix = get_public_url_base(bucket)
 
     itempath = PrefixedS3ItemPath(
