@@ -20,7 +20,7 @@ from shapely import box, unary_union
 
 from ldn.aws import s3_client
 from ldn.raster import MAD_BANDS, PROCESSING_EXTENSION, REFLECTANCE_BANDS, stac_providers, visualisation_link
-from ldn.typology import stac_classes
+from ldn.typology import classes_flipped, stac_classes
 from ldn.utils import (
     GEOMAD_VERSION,
     LULC_NODATA,
@@ -120,7 +120,8 @@ def _run_create_collection(
         providers=stac_providers(dataset, source_coop),
         summaries=Summaries({"gsd": [30], "platform": ["landsat-5", "landsat-7", "landsat-8", "landsat-9"]}),
     )
-    # Each item also describes its classes (see ldn.lulc._add_lulc_stac_metadata), so it doesn't need the collection.
+    # Each item also describes its classes and asset titles (see ldn.lulc._add_lulc_stac_metadata), so it doesn't need
+    # the collection.
     collection.item_assets = {
         "classification": ItemAssetDefinition.create(
             title="Land use/land cover class",
@@ -128,7 +129,14 @@ def _run_create_collection(
             media_type=MediaType.COG,
             roles=["data"],
             extra_fields={"classification:classes": [c.to_dict() for c in stac_classes(LULC_NODATA)]},
-        )
+        ),
+        **{
+            f"probability_{value}": ItemAssetDefinition.create(
+                title=f"Probability of {label} (%)", description=None, media_type=MediaType.COG, roles=["data"]
+            )
+            for value, label in classes_flipped.items()
+            if value != LULC_NODATA
+        },
     }
     return collection
 
