@@ -1,4 +1,5 @@
 import io
+import json
 import logging
 import re
 from datetime import UTC
@@ -18,7 +19,7 @@ from dep_tools.processors import Processor
 from dep_tools.searchers import Searcher
 from joblib import load as joblib_load
 from odc.geo.geobox import GeoBox
-from pystac import Item, ItemCollection, Link
+from pystac import Asset, Item, ItemCollection, Link, MediaType
 from pystac.extensions.classification import ClassificationExtension
 from rustac import search_sync
 from sklearn.ensemble import RandomForestClassifier
@@ -48,6 +49,7 @@ from ldn.utils import (
     get_public_url_base,
     get_stac_geoparquet_key,
     is_bucket_source_coop,
+    model_key,
     owner_for_region,
     parse_tile_id,
     source_coop_collection,
@@ -426,6 +428,72 @@ def _add_lulc_stac_metadata(item: Item, model_path: str, nodata_value: int) -> N
         )
     )
     ClassificationExtension.ext(item.assets["classification"], add_if_missing=True).classes = stac_classes(nodata_value)
+
+
+MODEL_NAME = "lulc_random_forest_model"
+
+
+def model_item_id(version: str) -> str:
+    """ID of a model version's STAC item, also its file name (with .stac-item.json)."""
+    return f"{MODEL_NAME}_{version}"
+
+
+def model_stac_item(model: RandomForestClassifier, bucket: str, version: str, metrics: dict) -> Item:
+    """Build the STAC item for a LULC model version, next to the model in the bucket's LULC collection folder.
+
+    The hyperparameters, classes and feature importances come from the model. The training and test details are item
+    properties. The assets are the model and the test confusion matrix. The Machine Learning Model (MLM) extension isn't
+    used, because it doesn't fit a random forest on derived features (see the README).
+
+    Args:
+        model: Fitted classifier.
+        bucket: S3 bucket the model and its STAC item are written to.
+        version: Model version, e.g. "0-2-2".
+        metrics: Training and test details from the training notebook. Must have training_data_years.
+
+    Returns:
+        A STAC Item.
+    """
+    # NumPy numbers (e.g. from value_counts) aren't JSON serialisable, so convert them to Python numbers.
+    metrics = json.loads(json.dumps(metrics, default=lambda x: x.item()))
+    years = metrics["training_data_years"]
+    base = get_public_url_base(bucket)
+    item = Item(
+        id=model_item_id(version),
+        geometry=None,
+        bbox=None,
+        datetime=None,
+        start_datetime=dt(int(min(years)), 1, 1, tzinfo=UTC),
+        end_datetime=dt(int(max(years)), 12, 31, tzinfo=UTC),
+        properties={
+            "title": f"LULC classification model {version}",
+            "description": "Random forest that classifies land use/land cover from annual Landsat GeoMAD, spectral "
+            "indices, Copernicus DEM terrain and focal statistics.",
+            "created": dt.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
+            "hyperparameters": model.get_params(),
+            # Class values, in the order of the predict_proba columns.
+            "classes": model.classes_.tolist(),
+            # Features (computed by ldn.raster.make_features) in the model's input order.
+            "feature_importances": dict(zip(model.feature_names_in_, model.feature_importances_.tolist(), strict=True)),
+            **metrics,
+        },
+        assets={
+            "model": Asset(
+                f"{base}/{model_key(bucket, version, f'{MODEL_NAME}.joblib')}",
+                "Model (joblib)",
+                media_type="application/octet-stream",
+                roles=["data"],
+            ),
+            "confusion_matrix": Asset(
+                f"{base}/{model_key(bucket, version, 'confusion_matrix.png')}",
+                "Test confusion matrix",
+                media_type=MediaType.PNG,
+                roles=["metadata"],
+            ),
+        },
+    )
+    item.set_self_href(f"{base}/{model_key(bucket, version, f'{model_item_id(version)}.stac-item.json')}")
+    return item
 
 
 DEFAULT_MODEL_PATH = (

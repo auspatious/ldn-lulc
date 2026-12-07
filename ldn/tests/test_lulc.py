@@ -1,5 +1,6 @@
+import json
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 from unittest.mock import patch
 
 import dask
@@ -20,6 +21,7 @@ from ldn.lulc import (
     _add_lulc_stac_metadata,
     do_prediction,
     gap_fill,
+    model_stac_item,
     source_years,
 )
 from ldn.raster import FOCAL_PAD, INDEX_BANDS, MAD_BANDS, REFLECTANCE_BANDS
@@ -252,3 +254,28 @@ def test_lulc_processor_stac_datetime_and_used_items():
     assert props["datetime"] == "2020-06-30T00:00:00Z"
     items = [Item(f"item_{year}", None, None, datetime(year, 6, 30), {}) for year in (2019, 2020, 2021)]
     assert [item.id for item in processor.used_items(items)] == ["item_2019", "item_2020"]
+
+
+def test_model_stac_item():
+    """The model item has the model's classes and feature importances, the training details, and assets next to it."""
+    features = pd.DataFrame({"red": [0.0, 1.0, 0.0, 1.0], "ndvi": [0.0, 0.0, 1.0, 1.0]})
+    model = RandomForestClassifier(n_estimators=2, random_state=0).fit(features, [1, 3, 1, 3])
+    metrics = {"training_data_years": ["2020", "2021"], "training_samples_per_class": {"Tree cover": np.int64(2)}}
+
+    item = model_stac_item(model, "us-west-2.opendata.source.coop", "0-2-2", metrics)
+
+    url = "https://data.source.coop/auspatious/lulc-sids/ls_lulc/models/0-2-2"
+    assert item.get_self_href() == f"{url}/lulc_random_forest_model_0-2-2.stac-item.json"
+    assert {name: asset.href for name, asset in item.assets.items()} == {
+        "model": f"{url}/lulc_random_forest_model.joblib",
+        "confusion_matrix": f"{url}/confusion_matrix.png",
+    }
+    assert (item.common_metadata.start_datetime, item.common_metadata.end_datetime) == (
+        datetime(2020, 1, 1, tzinfo=UTC),
+        datetime(2021, 12, 31, tzinfo=UTC),
+    )
+    assert item.properties["classes"] == [1, 3]
+    assert list(item.properties["feature_importances"]) == ["red", "ndvi"]
+    # NumPy numbers are converted, so the item can be written as JSON.
+    assert json.loads(json.dumps(item.to_dict()))["properties"]["training_samples_per_class"] == {"Tree cover": 2}
+    item.validate()

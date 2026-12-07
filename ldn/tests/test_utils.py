@@ -8,6 +8,7 @@ from ldn.utils import (
     get_pathstyle_url_base,
     get_public_url_base,
     get_stac_geoparquet_key,
+    model_key,
     owner_for_region,
     parse_tile_id,
     parse_years,
@@ -117,3 +118,15 @@ def test_parse_years_invalid(years, match):
     """Non-integers and reversed ranges raise."""
     with pytest.raises(ValueError, match=match):
         parse_years(years)
+
+
+@pytest.mark.parametrize(
+    "bucket,key",
+    [
+        ("dep-public-staging", "dep_ls_lulc/models/0-2-2/m.joblib"),
+        ("us-west-2.opendata.source.coop", "auspatious/lulc-sids/ls_lulc/models/0-2-2/m.joblib"),
+    ],
+)
+def test_model_key(bucket, key):
+    """Models are in the bucket's LULC collection folder."""
+    assert model_key(bucket, "0-2-2", "m.joblib") == key
