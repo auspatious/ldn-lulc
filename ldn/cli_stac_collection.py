@@ -188,9 +188,6 @@ def create_collection(
             help="Must be set if single_region.",
         ),
     ] = None,
-    has_stac_api: Annotated[
-        bool, typer.Option(help="Whether the collection will be served via a STAC API (default: False).")
-    ] = False,
 ):
     """Create and write a STAC collection JSON for the specified dataset."""
 
@@ -216,7 +213,8 @@ def create_collection(
     collection.remove_links("self")
     collection.set_self_href(f"{collection_url_root}")
     collection.add_link(visualisation_link())
-    if has_stac_api:
+    # DEP serves its collections from a STAC API. Source.Coop's is a static file.
+    if not _is_source_coop:
         collection.add_link(Link(rel="root", target=public_url, media_type="application/json"))
         collection.add_link(Link(rel="items", target=f"{collection_url_root}/items", media_type="application/geo+json"))
 
@@ -235,7 +233,7 @@ def create_collection(
         ContentType="application/json",
     )
 
-    if has_stac_api:
+    if not _is_source_coop:
         print(f"Wrote collection to {collection_url_root}")
         # Writes: https://dep-public-staging.s3.us-west-2.amazonaws.com/dep_ls_geomad/collection.json
         # TODO: update https://github.com/digitalearthpacific/dep-stac/blob/main/dep_collections/dep_ls_geomad.py

@@ -93,15 +93,14 @@ index-geomad-test-dep-staging:
 	--bucket $(DEP_STAGING_BUCKET);
 
 # TODO: Collections in this repo are just for Source.Coop. DEP collections are controlled by dep-stac.
-collection-geomad-test-dep-staging:
-	ldn collection create-collection \
-	--dataset geomad \
-	--geomad-version 0-3-1-test \
-	--url-root="https://stac.staging.digitalearthpacific.io" \
-	--single-region \
-	--product-owner dep \
-	--bucket $(DEP_STAGING_BUCKET) \
-	--has-stac-api;
+# collection-geomad-test-dep-staging:
+# 	ldn collection create-collection \
+# 	--dataset geomad \
+# 	--geomad-version 0-3-1-test \
+# 	--url-root="https://stac.staging.digitalearthpacific.io" \
+# 	--single-region \
+# 	--product-owner dep \
+# 	--bucket $(DEP_STAGING_BUCKET);
 
 
 #### Training Data
