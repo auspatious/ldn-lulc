@@ -177,7 +177,10 @@ The datasets are for this workflow:
 
 For each tile and year, the pipeline finds where the source LULC products with data for that year agree. Then it takes samples from this agreement map.
 
-The training data is here: https://dep-public-staging.s3.us-west-2.amazonaws.com/index.html?prefix=dep_ls_lulc/training_data/
+Each region's training and test data is in its LULC folder, like its LULC items: `dep_ls_lulc/training_data/` for the
+Pacific and `ci_ls_lulc/training_data/` for non-Pacific (under `auspatious/lulc-sids/` on Source.Coop). Versions up to
+0-2-1 have both regions under `dep_ls_lulc`, on DEP staging:
+https://dep-public-staging.s3.us-west-2.amazonaws.com/index.html?prefix=dep_ls_lulc/training_data/
 
 1. The pipeline loads each product onto the GeoMAD grid of the tile, and applies a quality filter:
 
@@ -193,7 +196,9 @@ The training data is here: https://dep-public-staging.s3.us-west-2.amazonaws.com
 3. It takes a stratified random sample from the agreement map, only where there is valid GeoMAD data. Each class gets a share of 2,100 points by area, clipped to a minimum and maximum for the class (`CLASS_SAMPLE_N_RANGE`): 300 to 500 for tree cover and water, and 500 to 1,000 for the other classes. A class with fewer pixels gives all of them. The easy classes are capped so they don't take most of the points, and the hard classes (cropland, wetland, other) get more.
 4. It gets the model features (see [Model features](#model-features)) at each sample point.
 5. It removes the samples that have NaN feature values.
-6. It writes GeoJSON and CSV locally, and CSV to S3. The outputs have a version, and record the region, the tile index and the year. Source.Coop is not a supported destination for training data.
+6. It writes GeoJSON and CSV locally, and CSV to the LULC folder of `--output-bucket` (`TRAINING_BUCKET` in the Makefile,
+   e.g. `make training-data-generate TRAINING_BUCKET=$(SOURCE_COOP_BUCKET)`), in the region's LULC folder. The outputs
+   have a version, and record the region, the tile index and the year.
 
 Some tiles cross the antimeridian (for example, parts of Kiribati and Fiji). For these tiles, the pipeline splits the country geometries at 180 degrees. It loads and reprojects the LULC products in an east half and a west half, and then merges the halves.
 
@@ -215,7 +220,7 @@ https://dep-public-staging.s3.us-west-2.amazonaws.com/index.html?prefix=dep_ls_l
 
 The test data is a frozen set of held-out tiles (`TEST_TILES` in `ldn/training_data.py`). It is only for comparing data and model versions. Do not train a model with it. `--split train` does not make these tiles.
 
-Make the test data with `make test-data-generate` (`--split test`). It uses a fixed random seed, and is written to `dep_ls_lulc/test_data/{TEST_DATA_VERSION}/{region}/`. It cannot be overwritten. To make it again, change `TEST_DATA_VERSION`. Human or AI validation of the LULC outputs is a different dataset, made later.
+Make the test data with `make test-data-generate` (`--split test`). It uses a fixed random seed, and is written to `test_data/{TEST_DATA_VERSION}/{region}/` in the region's LULC folder. It cannot be overwritten. To make it again, change `TEST_DATA_VERSION`. Human or AI validation of the LULC outputs is a different dataset, made later.
 
 The number of tiles to use (the Pacific has about 517 tiles and the non-Pacific region about 300, all with SIDS land):
 

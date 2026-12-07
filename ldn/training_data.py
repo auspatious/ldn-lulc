@@ -34,17 +34,14 @@ from ldn.utils import (
     BUCKET_REGION,
     CLASS_ATTR,
     GEOMAD_VERSION,
-    LULC_DATASET_ID,
     LULC_NODATA,
     TEST_DATA_VERSION,
     TRAINING_DATA_VERSION,
     WGS84,
     LdnError,
-    dataset_prefix,
     get_analysis_epsg,
     get_public_url_base,
-    is_bucket_source_coop,
-    owner_for_region,
+    lulc_key,
     parse_tile_id,
     standardise_class,
 )
@@ -675,9 +672,7 @@ def run_training_data_task(
     n: int,
     overwrite: bool,
     product_owner_geomad: str | None,
-    product_owner_output: str | None,
     single_region_geomad: bool,
-    single_region_output: bool,
     sensor: str,
     split: Literal["train", "test"],
 ) -> None:
@@ -692,7 +687,7 @@ def run_training_data_task(
     logger.info(
         f"Creating {split} data for tile {tile_id}, year {year}, region {region}, geomad_bucket "
         f"{geomad_bucket}, output_bucket {output_bucket}, country {country_of_interest}, n={n}, overwrite={overwrite}, "
-        f"product_owner_geomad={product_owner_geomad}, product_owner_output={product_owner_output}, "
+        f"product_owner_geomad={product_owner_geomad}, "
         f"training_data_version={training_data_version}, test_data_version={TEST_DATA_VERSION}, "
         f"geomad_version={geomad_version}, sensor={sensor}"
     )
@@ -724,14 +719,8 @@ def run_training_data_task(
     # Zero padded indexes
     tile_prefix = f"{data_dir}/{data_version}/{region}/{tile_id_x:03d}/{tile_id_y:03d}"
     file_prefix = f"{tile_prefix}/{year}/samples"
-    # Training data shouldn't be written to source.coop, but supported just in case.
-    _is_bucket_source_coop = is_bucket_source_coop(output_bucket)
-    if _is_bucket_source_coop:
-        raise NotImplementedError("Writing training data to Source.Coop is not supported.")
-        # file_prefix = f"{SOURCE_COOP_PREFIX_LULC}/{file_prefix}"
-    output_owner = owner_for_region(region, product_owner_output) if single_region_output else None
-    output_prefix = dataset_prefix(output_owner, sensor, LULC_DATASET_ID)
-    output_key = f"{output_prefix}/{file_prefix}.csv"
+    # In the region's LULC folder, like its LULC items.
+    output_key = lulc_key(output_bucket, region, f"{file_prefix}.csv")
 
     if not overwrite:
         logger.info(f"Overwrite is False, checking if object exists at s3://{output_bucket}/{output_key}")
@@ -745,7 +734,7 @@ def run_training_data_task(
         logger.info("Overwrite is True, proceeding with processing.")
 
     # Other years use the ANCHOR_YEAR agreement as a vote, so only make them for tiles that have ANCHOR_YEAR samples.
-    anchor_key = f"{output_prefix}/{tile_prefix}/{ANCHOR_YEAR}/samples.csv"
+    anchor_key = lulc_key(output_bucket, region, f"{tile_prefix}/{ANCHOR_YEAR}/samples.csv")
     if year != ANCHOR_YEAR and not object_exists(output_bucket, anchor_key):
         raise LdnError(f"No {ANCHOR_YEAR} samples at s3://{output_bucket}/{anchor_key}. Generate {ANCHOR_YEAR} first.")
 

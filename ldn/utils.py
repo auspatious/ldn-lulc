@@ -341,14 +341,23 @@ def build_prefix(
     return prefix
 
 
+def lulc_key(bucket: str, region: Literal["pacific", "non-pacific"], path: str) -> str:
+    """S3 key of a path in a region's LULC folder, which has its training and test data, like its LULC items.
+
+    e.g. dep_ls_lulc/training_data/0-2-1/pacific/...                        (DEP)
+         auspatious/lulc-sids/ci_ls_lulc/training_data/0-2-1/non-pacific/...   (Source.Coop)
+    """
+    return build_prefix(bucket, owner_for_region(region), SENSOR, LULC_DATASET_ID, path)
+
+
 def model_key(bucket: str, version: str, filename: str) -> str:
-    """S3 key of a file of a model version, in the bucket's LULC collection folder.
+    """S3 key of a file of a model version, which covers both regions, in the bucket's LULC collection folder.
 
     e.g. dep_ls_lulc/models/0-2-2/lulc_random_forest_model.joblib
          auspatious/lulc-sids/ls_lulc/models/0-2-2/lulc_random_forest_model.joblib   (Source.Coop)
     """
     owner = None if is_bucket_source_coop(bucket) else PACIFIC_OWNER
-    return f"{build_prefix(bucket, owner, SENSOR, LULC_DATASET_ID, f'models/{version}')}/{filename}"
+    return build_prefix(bucket, owner, SENSOR, LULC_DATASET_ID, f"models/{version}/{filename}")
 
 
 # project the current land cover classes to UNCCD, based on the given mapping directory

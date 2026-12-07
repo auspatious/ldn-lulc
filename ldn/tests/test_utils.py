@@ -8,6 +8,7 @@ from ldn.utils import (
     get_pathstyle_url_base,
     get_public_url_base,
     get_stac_geoparquet_key,
+    lulc_key,
     model_key,
     owner_for_region,
     parse_tile_id,
@@ -144,3 +145,19 @@ def test_model_key(bucket, key):
 def test_product_url(bucket, url_root, expected):
     """The bucket's (or url_root's) URL, under the product's prefix on Source.Coop."""
     assert product_url(bucket, "lulc", url_root) == expected
+
+
+@pytest.mark.parametrize(
+    "bucket,region,key",
+    [
+        ("dep-public-staging", "pacific", "dep_ls_lulc/training_data/0-0-1/pacific/066/021/2020/samples.csv"),
+        (
+            "us-west-2.opendata.source.coop",
+            "non-pacific",
+            "auspatious/lulc-sids/ci_ls_lulc/training_data/0-0-1/non-pacific/066/021/2020/samples.csv",
+        ),
+    ],
+)
+def test_lulc_key(bucket, region, key):
+    """Training and test data are in the region's LULC folder, like its LULC items."""
+    assert lulc_key(bucket, region, f"training_data/0-0-1/{region}/066/021/2020/samples.csv") == key
