@@ -7,18 +7,23 @@ import typer
 from pystac import (
     Collection,
     Extent,
+    ItemAssetDefinition,
     ItemCollection,
     Link,
+    MediaType,
     SpatialExtent,
     Summaries,
     TemporalExtent,
 )
+from pystac.extensions.classification import ClassificationExtension
 from shapely import box, unary_union
 
 from ldn.aws import s3_client
 from ldn.raster import MAD_BANDS, PROCESSING_EXTENSION, REFLECTANCE_BANDS, stac_providers, visualisation_link
+from ldn.typology import stac_classes
 from ldn.utils import (
     GEOMAD_VERSION,
+    LULC_NODATA,
     LULC_VERSION,
     SENSOR,
     LdnError,
@@ -41,6 +46,7 @@ def _run_create_collection(
     """Create a STAC Collection for the GeoMAD or LULC dataset.
 
     Args:
+        dataset: Which dataset, 'geomad' or 'lulc'.
         extent (Extent): The spatial and temporal extent of the collection.
         single_region (bool): Whether the collection is for a single region (changes path/id).
         source_coop (bool): Whether the data is hosted on Source Cooperative, otherwise Digital Earth Pacific hosts it.
@@ -49,10 +55,10 @@ def _run_create_collection(
     Returns:
         Collection: A STAC Collection object.
     """
+    collection_id = f"dep_ls_{dataset}" if single_region else f"ls_{dataset}"
     if dataset == "geomad":
         mad_names = {"emad": "Euclidean", "smad": "Spectral", "bcmad": "Bray-curtis"}
 
-        collection_id = "dep_ls_geomad" if single_region else "ls_geomad"
         return Collection(
             id=collection_id,
             description="Landsat Geometric Median and Absolute Deviations (GeoMAD) over the Pacific.",
@@ -101,13 +107,30 @@ def _run_create_collection(
                 },
             ),
         )
-    else:
-        # TODO: Make a collection for LULC.
-        # TODO: Add classification and processing STAC extensions for LULC.
-        # TODO: Fields shared by every item (e.g. providers, classification:classes, the model link) could move to the
-        # collection (item_assets for asset fields) instead of being repeated in each item, if items don't need to
-        # describe themselves without a collection.
-        raise NotImplementedError(f"Collection for dataset '{dataset}' is not implemented yet.")
+
+    collection = Collection(
+        id=collection_id,
+        description="Annual land use/land cover classification of Landsat GeoMAD over Small Island Developing States, "
+        "with the probability of each class.",
+        title="Landsat Land Use/Land Cover",
+        extent=extent,
+        license="CC-BY-4.0",
+        keywords=["Landsat", "Land use", "Land cover", "Small Island Developing States"],
+        stac_extensions=[PROCESSING_EXTENSION, ClassificationExtension.get_schema_uri()],
+        providers=stac_providers(dataset, source_coop),
+        summaries=Summaries({"gsd": [30], "platform": ["landsat-5", "landsat-7", "landsat-8", "landsat-9"]}),
+    )
+    # Each item also describes its classes (see ldn.lulc._add_lulc_stac_metadata), so it doesn't need the collection.
+    collection.item_assets = {
+        "classification": ItemAssetDefinition.create(
+            title="Land use/land cover class",
+            description=None,
+            media_type=MediaType.COG,
+            roles=["data"],
+            extra_fields={"classification:classes": [c.to_dict() for c in stac_classes(LULC_NODATA)]},
+        )
+    }
+    return collection
 
 
 def calc_stac_extent(item_collection: ItemCollection) -> Extent:
