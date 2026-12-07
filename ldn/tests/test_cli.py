@@ -12,6 +12,31 @@ from ldn.utils import GEOMAD_VERSION, LULC_VERSION, SOURCE_COOP_BUCKET, LdnError
 
 runner = CliRunner()
 
+TILE_ARGS = ["--tile-id", "066_022", "--year", "2020", "--region", "pacific"]
+
+
+@pytest.mark.parametrize(
+    "args,option",
+    [
+        (["print-tasks", "--years", "2020"], "--bucket"),
+        (["index-to-stac-geoparquet", "--dataset", "geomad", "--no-single-region"], "--bucket"),
+        (["collection", "create-collection", "--dataset", "geomad", "--no-single-region"], "--bucket"),
+        (["geomad", "run", *TILE_ARGS, "--version", "test"], "--bucket"),
+        (["lulc", "run", *TILE_ARGS, "--no-single-region-geomad", "--output-bucket", "b"], "--geomad-bucket"),
+        (["lulc", "run", *TILE_ARGS, "--no-single-region-geomad", "--geomad-bucket", "b"], "--output-bucket"),
+        (
+            ["training", "generate-training-data", *TILE_ARGS, "--country-name", "Fiji", "--country-code", "FJI"],
+            "--geomad-bucket",
+        ),
+    ],
+)
+def test_buckets_are_required(args, option):
+    """No command reads or writes a bucket it wasn't given, so a run can't default to a public production bucket."""
+    result = runner.invoke(app, args)
+
+    assert result.exit_code == 2
+    assert f"Missing option '{option}'" in result.output
+
 
 def test_cli_help_works_without_aws_credentials():
     """The CLI should import and render help without ambient AWS credentials."""
@@ -27,7 +52,7 @@ class TestPrintTasks:
         "args,bucket,existing_key",
         [
             (
-                ["--region", "pacific"],
+                ["--region", "pacific", "--bucket", SOURCE_COOP_BUCKET],
                 SOURCE_COOP_BUCKET,
                 f"auspatious/geomad-sids/dep_ls_geomad/{GEOMAD_VERSION}/066/022/2020/dep_ls_geomad_066_022_2020"
                 ".stac-item.json",
@@ -53,7 +78,7 @@ class TestPrintTasks:
                 f"dep_ls_lulc/{LULC_VERSION}/066/022/2020/dep_ls_lulc_066_022_2020.stac-item.json",
             ),
         ],
-        ids=["source coop default", "dep", "non-pacific owner", "owner override", "lulc"],
+        ids=["source coop", "dep", "non-pacific owner", "owner override", "lulc"],
     )
     def test_skips_existing(self, s3, create_bucket, monkeypatch, args, bucket, existing_key):
         """Only the tile and year whose STAC item exists (at a key written out here, not built by ldn) is skipped."""
@@ -78,7 +103,7 @@ class TestPrintTasks:
         """--overwrite doesn't read the bucket."""
         monkeypatch.setattr("ldn.cli.get_grid_tiles", lambda format, grids, overwrite: [((66, 22), grids)])
 
-        result = runner.invoke(app, ["print-tasks", "--years", "2020", "--overwrite"])
+        result = runner.invoke(app, ["print-tasks", "--years", "2020", "--bucket", "b", "--overwrite"])
 
         assert result.exit_code == 0, result.output
         assert json.loads(result.stdout) == [{"id": "66_22", "year": 2020, "region": "all"}]

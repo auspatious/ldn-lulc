@@ -11,7 +11,6 @@ VERSION = "integration-test"
 # the same path code as the CLI, so a path bug fails the test.
 BUCKET_KEYS = {
     "dep-public-staging": f"dep_ls_geomad/{VERSION}/010/020/{YEAR}/dep_ls_geomad_010_020_{YEAR}.stac-item.json",
-    "data.ldn.auspatious.com": f"dep_ls_geomad/{VERSION}/010/020/{YEAR}/dep_ls_geomad_010_020_{YEAR}.stac-item.json",
     "us-west-2.opendata.source.coop": f"auspatious/geomad-sids/dep_ls_geomad/{VERSION}/010/020/{YEAR}/"
     f"dep_ls_geomad_010_020_{YEAR}.stac-item.json",
 }

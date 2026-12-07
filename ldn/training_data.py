@@ -8,7 +8,7 @@ import io
 import logging
 from itertools import combinations
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Literal
 
 import geopandas as gpd
 import numpy as np
@@ -38,7 +38,6 @@ from ldn.utils import (
     LULC_DATASET_ID,
     LULC_NODATA,
     SENSOR,
-    SOURCE_COOP_BUCKET,
     TEST_DATA_VERSION,
     TRAINING_DATA_VERSION,
     WGS84,
@@ -686,8 +685,8 @@ def generate_training_data(
         TRAINING_DATA_VERSION, help=f"Version (default: {TRAINING_DATA_VERSION})"
     ),
     geomad_version: str = typer.Option(GEOMAD_VERSION, help=f"Geomad version (default: {GEOMAD_VERSION})"),
-    geomad_bucket: Annotated[str, typer.Option(help="S3 bucket for GeoMAD data.")] = SOURCE_COOP_BUCKET,
-    output_bucket: Annotated[str, typer.Option(help="S3 bucket for output data.")] = SOURCE_COOP_BUCKET,
+    geomad_bucket: str = typer.Option(..., help="S3 bucket for GeoMAD data."),
+    output_bucket: str = typer.Option(..., help="S3 bucket for output data."),
     # TODO: Refactor so country data doesn't need to be passed. Not sure how.
     country_name: str = typer.Option(..., help="Country name (e.g. Fiji)"),
     country_code: str = typer.Option(..., help="Country ISO3 code (e.g. FJI)"),
