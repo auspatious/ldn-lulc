@@ -18,23 +18,18 @@ from scipy.ndimage import uniform_filter
 from shapely.geometry import box, shape
 
 from ldn.utils import (
+    LANDSAT_OFFSET,
+    LANDSAT_SCALE,
+    MAD_BANDS,
+    REFLECTANCE_BANDS,
     WGS84,
     LdnError,
 )
 
 logger = logging.getLogger(__name__)
 
-# Landsat surface reflectance bands, and the GeoMAD median absolute deviation bands.
-REFLECTANCE_BANDS = ["red", "green", "blue", "nir08", "swir16", "swir22"]
-MAD_BANDS = ["emad", "smad", "bcmad"]
-# GeoMAD output bands that the LULC classification pipeline needs (excludes "count").
-GEOMAD_BANDS = REFLECTANCE_BANDS + MAD_BANDS
 # Spectral indices added by _calculate_indices.
 INDEX_BANDS = ["ndvi", "ndwi", "mndwi", "mbi", "baei", "bui"]
-
-# Landsat Collection 2 scaling constants (USGS)
-LANDSAT_SCALE = 0.0000275
-LANDSAT_OFFSET = -0.2
 
 
 def _scale_offset_landsat(data: xr.Dataset) -> xr.Dataset:

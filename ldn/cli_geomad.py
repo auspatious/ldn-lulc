@@ -19,11 +19,12 @@ from ldn.geomad import (
 )
 from ldn.grids import get_gridspec
 from ldn.pipeline import AwsStacTask, build_pipeline_components
-from ldn.raster import LANDSAT_OFFSET, LANDSAT_SCALE
 from ldn.stac import geomad_thumbnail
 from ldn.utils import (
     GEOMAD_DATASET_ID,
     GEOMAD_VERSION,
+    LANDSAT_OFFSET,
+    LANDSAT_SCALE,
     LS7_YEAR_THRESHOLD,
     SENSOR,
     SOURCE_COOP_PREFIX_GEOMAD,

@@ -14,7 +14,7 @@ from pystac import Item
 from pystac.extensions.projection import ProjectionExtension
 from scipy.ndimage import generic_filter
 
-from ldn.raster import (
+from ldn.features import (
     FOCAL_FEATURES,
     FOCAL_PAD,
     _calculate_indices,
@@ -275,7 +275,7 @@ def _item(west: float, east: float, crs: str) -> Item:
     ids=["no items", "east only", "west only"],
 )
 def test_load_across_antimeridian_raises_without_items_on_both_sides(items):
-    with patch("ldn.raster.stac_load") as mock_load, pytest.raises(LdnError, match="Expected to load 2 halves"):
+    with patch("ldn.features.stac_load") as mock_load, pytest.raises(LdnError, match="Expected to load 2 halves"):
         load_across_antimeridian(items, _am_geobox(), "bilinear")
     mock_load.assert_not_called()
 
@@ -284,7 +284,7 @@ def test_load_across_antimeridian_loads_projected_items_onto_the_geobox():
     """UTM footprints span -180 to 180 and UTM coordinates don't wrap, so they load directly without splitting."""
     items = [_item(-180.0, 180.0, "EPSG:32760"), _item(-180.0, 180.0, "EPSG:32701")]
     geobox = _am_geobox()
-    with patch("ldn.raster.stac_load") as mock_load:
+    with patch("ldn.features.stac_load") as mock_load:
         load_across_antimeridian(items, geobox, "nearest")
     # Every item, unsplit, straight onto the geobox and lazy.
     mock_load.assert_called_once_with(items, geobox=geobox, chunks={}, resampling="nearest", patch_url=sign_url)
@@ -331,7 +331,7 @@ def test_merge_geographic_halves_raises_for_halves_on_different_grids():
 def test_load_across_antimeridian_has_no_gap_where_both_halves_have_a_180_column():
     """The east half's empty column at 180 and the west half's -180 column must not leave a gap or duplicate."""
     geobox = _am_geobox()
-    with patch("ldn.raster.stac_load") as mock_load:
+    with patch("ldn.features.stac_load") as mock_load:
         mock_load.return_value.squeeze.side_effect = [_EAST, _WEST]
         items = [_item(179.0, 180.0, "EPSG:4326"), _item(-180.0, -179.0, "EPSG:4326")]
         result = load_across_antimeridian(items, geobox, "bilinear")
@@ -364,9 +364,9 @@ class TestLoadDemTerrain:
     def _run(geobox: GeoBox, items: list, dems: list[xr.Dataset]) -> tuple[xr.Dataset, MagicMock]:
         """Run _load_dem_terrain with stac_load returning dems in turn."""
         with (
-            patch("ldn.raster.PyStacClient.open"),
-            patch("ldn.raster.search_across_180", return_value=items),
-            patch("ldn.raster.stac_load", side_effect=dems) as stac_load,
+            patch("ldn.features.PyStacClient.open"),
+            patch("ldn.features.search_across_180", return_value=items),
+            patch("ldn.features.stac_load", side_effect=dems) as stac_load,
         ):
             return _load_dem_terrain(geobox), stac_load
 

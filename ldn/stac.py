@@ -29,9 +29,8 @@ from pystac.extensions.classification import ClassificationExtension
 from shapely import box, unary_union
 from sklearn.ensemble import RandomForestClassifier
 
-from ldn.raster import REFLECTANCE_BANDS
 from ldn.typology import classes_flipped, rgba_lookup, stac_classes
-from ldn.utils import LULC_NODATA, get_public_url_base, model_key, source_coop_prefix
+from ldn.utils import LULC_NODATA, REFLECTANCE_BANDS, get_public_url_base, model_key, source_coop_prefix
 
 logger = logging.getLogger(__name__)
 
@@ -235,7 +234,7 @@ def model_stac_item(model: RandomForestClassifier, bucket: str, version: str, me
             "hyperparameters": model.get_params(),
             # Class values, in the order of the predict_proba columns.
             "classes": model.classes_.tolist(),
-            # Features (computed by ldn.raster.make_features) in the model's input order.
+            # Features (computed by ldn.features.make_features) in the model's input order.
             "feature_importances": dict(zip(model.feature_names_in_, model.feature_importances_.tolist(), strict=True)),
             **metrics,
         },

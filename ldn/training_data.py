@@ -26,10 +26,10 @@ from pystac import ItemCollection
 from pystac.client import Client
 from scipy.ndimage import minimum_filter
 
+from ldn.features import FOCAL_FEATURES, FOCAL_PAD, crop_to_geobox, load_across_antimeridian, make_features
 from ldn.grids import get_gadm, get_gridspec
 from ldn.lulc import GeomadSearcher
 from ldn.random_sampling import random_sampling
-from ldn.raster import FOCAL_FEATURES, FOCAL_PAD, crop_to_geobox, load_across_antimeridian, make_features
 from ldn.typology import cci_lc_map, io_map, world_cover_map
 from ldn.utils import (
     BUCKET_REGION,

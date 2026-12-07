@@ -256,7 +256,7 @@ The validation data has human or AI labelled points for the formal validation re
 
 #### Model features
 
-Training data and prediction use the same function to make the features (`make_features` in `ldn/raster.py`), so the model always gets the same features. There are 75 features, all float32. The scikit-learn random forest changes its inputs to float32. If a pixel has a NaN feature, it is nodata in the prediction, and it is not in the training data.
+Training data and prediction use the same function to make the features (`make_features` in `ldn/features.py`), so the model always gets the same features. There are 75 features, all float32. The scikit-learn random forest changes its inputs to float32. If a pixel has a NaN feature, it is nodata in the prediction, and it is not in the training data.
 
 | Group | Features | Count | Values |
 | - | - | - | - |

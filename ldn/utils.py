@@ -114,6 +114,15 @@ CLASS_ATTR = "lulc"
 LULC_NODATA = 255
 WGS84 = "EPSG:4326"
 
+# Landsat surface reflectance bands, and the GeoMAD median absolute deviation bands.
+REFLECTANCE_BANDS = ["red", "green", "blue", "nir08", "swir16", "swir22"]
+MAD_BANDS = ["emad", "smad", "bcmad"]
+# GeoMAD output bands that the LULC classification pipeline needs (excludes "count").
+GEOMAD_BANDS = REFLECTANCE_BANDS + MAD_BANDS
+# Landsat Collection 2 scaling constants (USGS)
+LANDSAT_SCALE = 0.0000275
+LANDSAT_OFFSET = -0.2
+
 
 # 2 kinds of buckets:
 # 1. DEP (e.g. 'dep-public-staging'): keys and public URLs are the S3 ones.

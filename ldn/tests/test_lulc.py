@@ -13,6 +13,7 @@ from odc.geo.xr import xr_zeros
 from pystac import Item
 from sklearn.ensemble import RandomForestClassifier
 
+from ldn.features import FOCAL_PAD, INDEX_BANDS
 from ldn.lulc import (
     GeomadSearcher,
     LulcProcessor,
@@ -20,8 +21,7 @@ from ldn.lulc import (
     gap_fill,
     source_years,
 )
-from ldn.raster import FOCAL_PAD, INDEX_BANDS, MAD_BANDS, REFLECTANCE_BANDS
-from ldn.utils import LdnError
+from ldn.utils import MAD_BANDS, REFLECTANCE_BANDS, LdnError
 
 
 class TestGeomadSearcher:
@@ -226,7 +226,7 @@ def test_lulc_processor_stac_dates_and_used_items():
         """A flat DEM on the GeoMAD grid."""
         return xr.Dataset({"elevation": xr_zeros(geobox, dtype="float32"), "slope": xr_zeros(geobox, dtype="float32")})
 
-    with patch("ldn.raster._load_dem_terrain", flat_dem):
+    with patch("ldn.features._load_dem_terrain", flat_dem):
         props = processor.process(geomad).attrs["stac_properties"]
 
     assert (props["start_datetime"], props["datetime"], props["end_datetime"]) == (

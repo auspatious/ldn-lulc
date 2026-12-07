@@ -21,11 +21,12 @@ from rustac import search_sync
 from sklearn.ensemble import RandomForestClassifier
 
 from ldn.aws import configure_s3_access_profile
+from ldn.features import FOCAL_PAD, crop_to_geobox, make_features
 from ldn.grids import get_gridspec
 from ldn.pipeline import AwsStacTask, build_pipeline_components
-from ldn.raster import FOCAL_PAD, GEOMAD_BANDS, crop_to_geobox, make_features
 from ldn.stac import MODEL_NAME, add_lulc_stac_metadata, lulc_thumbnail
 from ldn.utils import (
+    GEOMAD_BANDS,
     GEOMAD_DATASET_ID,
     GEOMAD_VERSION,
     LULC_DATASET_ID,
