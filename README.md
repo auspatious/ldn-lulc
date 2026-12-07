@@ -8,31 +8,6 @@ The pipeline processes the data in tiles:
 3. Train a model with the training data. Future models can be specific to a subregion or a time period.
 4. Predict LULC for all countries and territories, for each tile and year.
 
-## Contents
-
-- [Products](#products)
-  - [Product 1. Geomedian with GeoMAD](#product-1-geomedian-with-geomad)
-  - [Product 2. Land Use/Land Cover Classification](#product-2-land-useland-cover-classification)
-- [Coverage: Regions & Grids](#coverage-regions--grids)
-  - [Area of Interest](#area-of-interest)
-  - [Country/Territory Listing](#countryterritory-listing)
-  - [Coordinate Reference Systems](#coordinate-reference-systems)
-  - [Tile Grids](#tile-grids)
-- [Data Access & Output Instances](#data-access--output-instances)
-  - [Source.Coop](#1-sourcecoop)
-  - [Digital Earth Pacific](#2-digital-earth-pacific)
-- [Development](#development)
-  - [Quickstart](#quickstart)
-  - [Testing & Pre-commit](#testing--pre-commit)
-  - [Docker](#docker)
-  - [Running on an EC2 VM](#running-on-an-ec2-vm)
-  - [Running in Argo](#running-in-argo)
-- [Visualisation](#visualisation-wip)
-- [CI/CD](#cicd)
-  - [Releasing](#releasing)
-
----
-
 ## Products
 
 This repository makes two data products. They use the same footprint and the same processing grid.
@@ -164,7 +139,7 @@ Other sources have more years, but we only use cloud-optimised data (COGs with S
   STAC metadata from Impact Observatory. In 2024 IO is the only product, so there is no agreement.
 - ESA WorldCover has only 2020 and 2021 from all sources.
 
-More years show the model more conditions. For example, 2021 is a dry La Nina year in the central Pacific (see `plan-label-propagation2.md`).
+More years show the model more conditions. For example, 2021 is a dry La Nina year in the central Pacific.
 
 The pipeline reprojects the products onto the 30 m GeoMAD tile grid. Then it changes their classes to our 7-class `level1` typology (see `typology_mapping.yaml`). The training samples come from pixels where at least 2 products agree. Thus the two 10 m products (ESA WorldCover and IO) are downsampled, and ESA CCI is upsampled from 300 m.
 
@@ -458,39 +433,17 @@ https://data.source.coop/auspatious/geomad-sids/ls_geomad/0-2-1/ls_geomad.parque
 
 #### How to use this product in Python
 
-**Search the index:**
-
 ```python
 from odc.stac import load
-from rustac import search_sync
 from pystac import Item
+from rustac import search_sync
 
 url = "https://data.source.coop/auspatious/geomad-sids/ls_geomad/0-2-1/ls_geomad.parquet"
-bbox = [166.0, -22.5, 167.0, -21.5]  # Subset of New Caledonia example
+bbox = [166.0, -22.5, 167.0, -21.5]  # Part of New Caledonia
 
-search_items = search_sync(url, bbox=bbox, datetime="2023")
-items = [Item.from_dict(doc) for doc in search_items]
-
-print(f"Found {len(items)} items for the AOI in New Caledonia in 2023")
-```
-
-**Load with odc-stac:**
-
-```python
-ds = load(items, chunks={}, bbox=bbox)  # Lazy load with chunks
-print(ds)
-```
-
-**Show on an interactive map:**
-
-```python
-ds.odc.explore(vmin=7500, vmax=12000)
-```
-
-**Show with Xarray:**
-
-```python
-ds[["red", "green", "blue"]].isel(time=0).to_array().squeeze().plot.imshow(vmin=7500, vmax=12000)
+items = [Item.from_dict(doc) for doc in search_sync(url, bbox=bbox, datetime="2023")]
+ds = load(items, chunks={}, bbox=bbox)  # Lazy load
+ds.odc.explore(vmin=7500, vmax=12000)  # Interactive map
 ```
 
 ### 2. Digital Earth Pacific
@@ -531,10 +484,8 @@ uv sync
 **3. Choose the buckets**
 
 Every command's bucket options (`--bucket`, `--geomad-bucket`, `--output-bucket`) are required, so a run never writes
-to a bucket it wasn't given, such as the public Source.Coop bucket (`us-west-2.opendata.source.coop`). The Make targets
-use `DEP_STAGING_BUCKET` and
-`SOURCE_COOP_BUCKET`, which can be overridden, e.g. `make index-lulc-test-dep-staging DEP_STAGING_BUCKET=dep-public-staging`.
-The Argo workflows set their buckets as workflow parameters.
+to a bucket it wasn't given. The Make targets use `DEP_STAGING_BUCKET` and `SOURCE_COOP_BUCKET`, and the Argo workflows
+set their buckets as workflow parameters.
 
 The bucket decides which regions it holds, and where `index-to-stac-geoparquet` and `collection create` write:
 
@@ -545,95 +496,33 @@ The bucket decides which regions it holds, and where `index-to-stac-geoparquet` 
 
 **4. Get AWS access**
 
-Where each run writes:
+Each run uses one AWS identity from the standard credentials chain: an SSO profile locally, and the workflow's service
+account (`serviceAccountName`) in Argo. GeoMAD needs it to read Landsat (`usgs-landsat`, requester pays). LULC reads
+GeoMAD, the DEM and the model over https without credentials.
 
-| Where | GeoMAD | LULC |
-|---|---|---|
-| Local (manual end-to-end tests) | DEP staging, Source.Coop | DEP staging, Source.Coop |
-| Argo | DEP staging, DEP production, Source.Coop | DEP staging, DEP production, Source.Coop |
-
-Each run uses one AWS identity, from the standard AWS credentials chain: an SSO profile locally (`AWS_PROFILE`), and the
-workflow's service account in Argo. No other credentials or endpoints are set.
-
-Locally, for DEP staging, use an SSO profile for the DEP staging account (see
+Locally, use the DEP staging account (`381491873269`) with the `SourceCoopDataWriter` role (see
 [DEP's AWS SSO docs](https://github.com/digitalearthpacific/internal-documentation/blob/main/technical/1-systems-access.md)):
 
 ```bash
-aws configure sso --profile <profile_name>
-aws sso login --profile <profile_name>
-export AWS_PROFILE=<profile_name>
-aws sts get-caller-identity  # Check which identity will write.
+export AWS_PROFILE=dep-source-coop-writer
+aws configure sso --profile $AWS_PROFILE
+aws sso login --profile $AWS_PROFILE
 ```
 
-In Argo, each workflow template sets its service account (`serviceAccountName`), which must match its bucket:
-`public-bucket-writer` for DEP staging (`dep-public-staging`), and `open-data-bucket-writer` for DEP production
-(`dep-public-data`) and Source.Coop (`us-west-2.opendata.source.coop`).
+It can write to DEP staging and Source.Coop, but not delete. Source.Coop writes are production writes, so only use a
+throwaway version.
 
-Source.Coop's bucket policy trusts one role, `svc-data-writer-auspatious-source-coop` in the DEP staging account, which
-Argo uses. Locally, assume the same role, so local runs use the same identity and write path as Argo. Its trust policy
-allows the SSO roles of the people who run end-to-end tests. Add a profile to `~/.aws/config`:
-
-```ini
-[profile sc-writer]
-source_profile = <DEP staging SSO profile>
-role_arn = arn:aws:iam::381491873269:role/svc-data-writer-auspatious-source-coop
-region = us-west-2
-```
-
-```bash
-aws sso login --profile <DEP staging SSO profile>
-export AWS_PROFILE=sc-writer
-aws sts get-caller-identity  # Should show the assumed svc-data-writer-auspatious-source-coop role.
-```
-
-This is a production write credential: only use it with a throwaway version, and unset `AWS_PROFILE` afterwards.
-
-Source.Coop's S3 proxy and its temporary credentials aren't supported: they need a different bucket name, key prefix
-and region, the proxy doesn't support all the S3 requests ldn makes, and they can't read Landsat.
-
-What each run reads:
-
-- GeoMAD reads Landsat from the `usgs-landsat` bucket, which is requester pays: it needs AWS credentials, and the
-  transfer is billed to the run's AWS account.
-- LULC reads GeoMAD (its STAC-Geoparquet index and COGs) over public https, from any bucket, including Source.Coop.
-  It reads the DEM from Planetary Computer (signed URLs) and the model over https. None of these need AWS
-  credentials, so LULC can read Source.Coop GeoMAD while writing to DEP staging.
-
-Writing to Source.Coop differs from DEP staging in:
-
-1. The identity and bucket policy.
-2. The key prefix (`auspatious/geomad-sids/` or `auspatious/lulc-sids/`) and public URLs (`https://data.source.coop`),
-   which are covered by unit tests.
-3. Reading the new COGs back through `https://data.source.coop`, Source.Coop's public proxy: dep-tools opens each COG
-   it wrote through its public URL to make the STAC item.
-4. A HeadBucket request, made by dep-tools before writing each tile's `source-items` file, which needs
-   `s3:ListBucket` on the bucket.
-
-Everything else is the same code, so test it against DEP staging first. A local run to Source.Coop with the
-`sc-writer` profile also tests 1, 3 and 4.
-
-Local end-to-end tests run decimated 2020 tiles with a throwaway version (`e2e-$USER`) through GeoMAD, its index, LULC
-and its index. Against DEP staging, with `AWS_PROFILE` set to your DEP staging SSO profile:
+End-to-end tests run decimated 2020 tiles with a throwaway version (`e2e-$USER`) through GeoMAD, LULC and their indexes.
+Test against DEP staging first, and check the outputs open from their public URLs:
 
 ```bash
 make e2e-dep-staging
-make e2e-dep-staging-clean  # Delete the throwaway version.
+make e2e-dep-staging-clean AWS_PROFILE=dep-staging-admin  # Delete the throwaway version (needs delete access).
+make e2e-source-coop  # Ask a Source.Coop admin to delete the throwaway version afterwards.
 ```
 
-Check that the STAC items, COGs, `source-items` files and indexes open from their public URLs before cleaning up.
-Override `E2E_VERSION`, `E2E_PACIFIC_TILE` or `E2E_NON_PACIFIC_TILE` as needed, e.g. `make e2e-dep-staging E2E_VERSION=e2e-test-2`.
-
-The same test against Source.Coop, with `AWS_PROFILE=sc-writer`. It also runs the non-Pacific tile (`119_126`), because
-Source.Coop's index needs items in both regions:
-
-```bash
-make e2e-source-coop
-make e2e-source-coop E2E_OVERWRITE=--overwrite  # Run again over the outputs.
-make e2e-source-coop-clean  # Delete the throwaway version.
-```
-
-After the `--overwrite` run, check that the STAC items' raster info matches the new COGs (3 above). Don't run
-`collection create` with a throwaway version: its key has no version, so it would overwrite the live collection.
+Don't run `collection create` with a throwaway version: its key has no version, so it would overwrite the live
+collection.
 
 **5. Run the CLI tool**
 
@@ -682,29 +571,11 @@ docker buildx build . --tag ldn-lulc:dev
 docker run --rm ldn-lulc:dev ldn --help
 ```
 
-Run a command in the container:
-
-```bash
-docker run --rm ldn-lulc:dev ldn grid list-countries
-```
-
 ### Running on an EC2 VM
 
-This is much faster than a local run.
-
-1. Set up SSH access.
-2. Connect to the VM with SSH. For example, for "Alex Hack Box 2026": `ssh -i ~/.ssh/id_ed25519 ubuntu@44.230.85.235`
-3. Pull the code on the VM.
-4. Install the dependencies (as in the Quickstart).
-5. Run the job in `tmux`, so that the job continues if you disconnect:
-
-```bash
-tmux new -s geomad
-uv run make geomad-2000-2025
-# Detach: Ctrl+B, then D. The job continues.
-tmux attach -t geomad       # reattach
-tmux kill-session -t geomad # kill from outside
-```
+This is much faster than a local run. SSH to the VM, pull the code, install the dependencies (as in the Quickstart),
+and run the job in `tmux` so that it continues if you disconnect (detach with Ctrl+B, then D; reattach with
+`tmux attach`).
 
 ### Running in Argo
 
@@ -738,55 +609,16 @@ Also `make viz-build`, `make viz-lint` (formatting, lint and types) and `make vi
 Deployed to GitHub Pages at https://auspatious.github.io/ldn-lulc/ by `.github/workflows/viz-deploy-pages.yml` on push to `main` (and to `add-deck.gl-raster-app` until it is merged).
 
 
-### Features
-
-This is for agents to read so new features don't cause regressions.
-
-Implemented:
-
-- Display GeoMAD (render bottom) and LULC (render top) COGs directly in the browser. List from STAC-Geoparquet files.
-- Display LULC legend.
-- For each layer have an opacity (slider) and visibility (checkbox) control. Default to both visible, both 100% opaque.
-- Allow user to select year to visualise.
-- Allow user to swipe/compare different datasets, versions of the same dataset, and years. Both sides render on one map, each clipped to its side of the divider.
-- Store layer config and map view in URL parameters so the map view can be shared.
-- Render with nearest resampling so pixels show real data values.
-- Render COGs that span or are near the antimeridian (deck.gl-raster 0.9).
-- Add tiles GeoJSON layer (below raster data).
-
-Planned:
-
-- Add basemap switcher. Default to positron.
-
+The features are listed in `viz/AGENTS.md`, so new features don't cause regressions.
 
 ---
 
 ## CI/CD
 
-A GitHub Actions workflow (`.github/workflows/ldn-lint-build-test-push.yml`) lints, builds and tests the Docker image. Then it pushes the image to the GitHub Container Registry (GHCR).
-
-**Triggers** (only for changes to the LDN package that affect the image):
-- A manual run from the GitHub UI
-- A pull request to any branch
-- A push to `main`
-- A published release
-
-If there is a newer run for the same workflow and ref, the older run is cancelled.
-
-**Jobs:**
-
-1. **`lint`**: runs [Ruff](https://github.com/astral-sh/ruff-action) on the `ldn` directory.
-2. **`build-test-push`** (runs after `lint` passes):
-   - Logs in to GHCR (only on `main` or for a release).
-   - Reads the version from `pyproject.toml`. A release fails if its tag is not `v<version>`.
-   - Builds the `test` target image and runs the tests in it.
-   - Builds the `final` target (production) image. It runs `ldn --help` as a smoke test, and checks that the image
-     reports the `pyproject.toml` version.
-   - Pushes to GHCR only on `main` or for a release. Each PR is built and tested, but nothing is published from a PR.
-     - On `main`: pushes the tag `<version>-<short sha>` (for example `0.2.0-abc1234`).
-     - On a release: pushes the tags `<version>` (for example `0.2.0`) and `latest`. `latest` is always the most recent release.
-
-The action versions are pinned to full 40-character commit SHAs, not tags, for supply-chain security.
+`.github/workflows/ldn-lint-build-test-push.yml` runs Ruff, then builds the Docker image and runs the tests in it, on
+pull requests, pushes to `main`, releases and manual runs. It pushes the image to GHCR on `main` (tag
+`<version>-<short sha>`) and on a release (`<version>` and `latest`). A release fails if its tag is not `v<version>`.
+The actions are pinned to commit SHAs.
 
 The Docker image installs the dependencies with `uv sync --locked`. Thus the build fails if `uv.lock` does not agree
 with `pyproject.toml`. Run `uv lock` after you change the dependencies or the version. The git dependencies
