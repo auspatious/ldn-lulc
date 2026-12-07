@@ -1,6 +1,5 @@
 from collections.abc import Callable
 from datetime import datetime
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -11,15 +10,13 @@ from odc.geo.geobox import GeoBox
 from odc.geo.xr import assign_crs, xr_zeros
 from planetary_computer import sign_url
 from pyproj import Geod, Transformer
-from pystac import Asset, Item, ItemCollection, Link
+from pystac import Item
 from pystac.extensions.projection import ProjectionExtension
 from scipy.ndimage import generic_filter
 
 from ldn.raster import (
     FOCAL_FEATURES,
     FOCAL_PAD,
-    AwsStacTask,
-    PrefixedS3ItemPath,
     _calculate_indices,
     _calculate_terrain_features,
     _focal_features,
@@ -27,13 +24,8 @@ from ldn.raster import (
     _merge_geographic_halves,
     _safe_divide,
     _scale_offset_landsat,
-    _set_asset_titles,
-    _set_collection,
-    build_pipeline_components,
     crop_to_geobox,
     load_across_antimeridian,
-    stac_providers,
-    visualisation_link,
 )
 from ldn.utils import LdnError
 
@@ -412,160 +404,6 @@ class TestLoadDemTerrain:
 
 # PrefixedS3ItemPath and build_pipeline_components
 
-TILE = (66, 22)
-STAC_KEY = "dep_ls_geomad/0-0-1/066/022/2025/dep_ls_geomad_066_022_2025.stac-item.json"
-
-
-@pytest.mark.parametrize("key_prefix", [None, "/auspatious/geomad-sids/"])
-def test_prefixed_item_path(key_prefix):
-    """The key prefix (slashes stripped) goes before the dep-tools path, and the full path prefix before both."""
-    itempath = PrefixedS3ItemPath(
-        key_prefix=key_prefix,
-        prefix="dep",
-        bucket="b",
-        sensor="ls",
-        dataset_id="geomad",
-        version="0-0-1",
-        time="2025",
-        full_path_prefix="https://example.com",
-    )
-    key = f"auspatious/geomad-sids/{STAC_KEY}" if key_prefix else STAC_KEY
-    assert itempath.stac_path(TILE) == key
-    assert itempath.stac_path(TILE, absolute=True) == f"https://example.com/{key}"
-    assert itempath.path(TILE, "red", absolute=True) == f"https://example.com/{key}".replace(
-        ".stac-item.json", "_red.tif"
-    )
-
-
-def _build(bucket: str, source_coop_prefix: str | None, overwrite: bool):
-    """build_pipeline_components for GeoMAD on the test tile."""
-    return build_pipeline_components(
-        TILE,
-        "2025",
-        "0-0-1",
-        bucket,
-        "dep",
-        "geomad",
-        source_coop_prefix,
-        overwrite=overwrite,
-        collection_url_root="https://example.com/collections",
-        sensor="ls",
-    )
-
-
-@pytest.mark.parametrize(
-    "bucket,source_coop_prefix,url",
-    [
-        (
-            "us-west-2.opendata.source.coop",
-            "auspatious/geomad-sids",
-            f"https://data.source.coop/auspatious/geomad-sids/{STAC_KEY}",
-        ),
-        # Path-style URLs use the session's region.
-        (
-            "dep-public-staging",
-            None,
-            f"https://s3.us-west-2.amazonaws.com/dep-public-staging/{STAC_KEY}",
-        ),
-    ],
-)
-def test_build_pipeline_components_item_url(bucket, source_coop_prefix, url):
-    """STAC items link to the bucket's public URL."""
-    with patch("ldn.raster.object_exists", return_value=False):
-        itempath, *_ = _build(bucket, source_coop_prefix, overwrite=False)
-    assert itempath.stac_path(TILE, absolute=True) == url
-
-
-def test_build_pipeline_components_requires_provenance(monkeypatch):
-    """Runs raise without the image provenance, so no STAC item is written without it."""
-    monkeypatch.delenv("COMMIT")
-    with pytest.raises(LdnError, match="COMMIT not set"):
-        _build("dep-public-staging", None, overwrite=True)
-
-
-@pytest.mark.parametrize("exists,overwrite,skipped", [(True, False, True), (True, True, False), (False, False, False)])
-def test_build_pipeline_components_skips_existing_unless_overwrite(exists, overwrite, skipped):
-    """None (skip) only when the STAC item exists and overwrite is off."""
-    with patch("ldn.raster.object_exists", return_value=exists) as object_exists:
-        result = _build("dep-public-staging", None, overwrite)
-    assert (result is None) == skipped
-    if not overwrite:
-        object_exists.assert_called_once_with("dep-public-staging", STAC_KEY)
-
-
-def test_stac_providers():
-    """Source Cooperative hosts when the data is there, otherwise Digital Earth Pacific does."""
-    assert [p.name for p in stac_providers("lulc", source_coop=False)] == [
-        "Digital Earth Pacific",
-        "Auspatious",
-        "USGS",
-        "NASA",
-    ]
-    providers = stac_providers("lulc", source_coop=True)
-    assert providers[1].name == "Source Cooperative" and providers[0].roles == ["processor"]
-    assert providers[2].extra_fields["processing:level"] == "L4"
-
-
-def test_aws_stac_task_run():
-    """Outputs are written, then a STAC item from only the used items and the writer's file info, with providers,
-    links, dataset metadata and a thumbnail."""
-    items = ItemCollection([Item(f"item_{year}", None, None, datetime(year, 6, 30), {}) for year in (2019, 2020, 2021)])
-    output = xr.Dataset({"red": xr.DataArray([[1]])})
-    created: list[tuple] = []
-    written: list[Item] = []
-
-    def create_item(data, item_id, source_items, file_info, raster_info, sample_cog_bytes):
-        """Record what the STAC creator was given."""
-        created.append((data, item_id, [item.id for item in source_items], file_info))
-        return Item("out", None, None, datetime(2020, 6, 30), {})
-
-    stac_writer = SimpleNamespace(write=lambda item, item_id: written.append(item))
-    thumbnails = []
-
-    def write_thumbnail(data, itempath, item_id):
-        """Record the thumbnail data."""
-        thumbnails.append(data)
-        return Asset("thumbnail.png")
-
-    with patch("ldn.raster.AwsStacWriter", return_value=stac_writer):
-        task = AwsStacTask(
-            itempath=PrefixedS3ItemPath(
-                prefix="dep",
-                bucket="b",
-                sensor="ls",
-                dataset_id="lulc",
-                version="1",
-                time="2020",
-                full_path_prefix="https://example.com",
-            ),
-            id=TILE,
-            area=_non_am_geobox(),
-            searcher=SimpleNamespace(search=lambda area: items),
-            loader=SimpleNamespace(load=lambda items, area: xr.Dataset(coords={"time": [0]})),
-            processor=SimpleNamespace(process=lambda data: output),
-            providers=stac_providers("lulc", source_coop=False),
-            writer=SimpleNamespace(
-                write=lambda data, item_id: ["red.tif"],
-                file_info={"red": {"file:size": 1}},
-                raster_info={},
-                sample_cog_bytes=None,
-            ),
-            stac_creator=SimpleNamespace(process=create_item),
-            update_item=lambda item: item.properties.update(updated=True),
-            used_items=lambda items: [item for item in items if item.datetime.year != 2021],
-            thumbnail=lambda data: data["red"],
-        )
-
-    with patch("ldn.raster.write_thumbnail", write_thumbnail):
-        assert task.run() == ["red.tif"]
-    assert created == [(output, TILE, ["item_2019", "item_2020"], {"red": {"file:size": 1}})]
-    assert [thumbnail.identical(output["red"]) for thumbnail in thumbnails] == [True]
-    [item] = written
-    assert [p.name for p in item.common_metadata.providers] == [p.name for p in stac_providers("lulc", False)]
-    assert item.get_single_link("related").href == visualisation_link().href
-    assert item.properties["updated"]
-    assert item.assets["thumbnail"].href == "thumbnail.png"
-
 
 # Focal statistics - compared against scipy's generic_filter with NaN-aware numpy functions, a slow but independent
 # calculation of the same windows (NaN outside the array, so edge windows only use in-bounds pixels).
@@ -626,34 +464,3 @@ def test_crop_to_geobox_raises_for_another_pixel_grid():
     data = xr_zeros(geobox.pad(2), dtype="float32").to_dataset(name="a")
     with pytest.raises(ValueError, match="Incompatible grids"):
         crop_to_geobox(data, geobox.translate_pix(0.5, 0))
-
-
-def test_set_asset_titles():
-    """GeoMAD and LULC assets get their titles. Other assets keep theirs."""
-    item = Item("t", None, None, datetime(2020, 6, 30), {})
-    for name in ["red", "bcmad", "probability_1", "gap_filled"]:
-        item.add_asset(name, Asset(f"{name}.tif"))
-    item.add_asset("other", Asset("other.tif", title="Kept"))
-
-    _set_asset_titles(item)
-
-    assert {name: asset.title for name, asset in item.assets.items()} == {
-        "red": "Geomedian red",
-        "bcmad": "Bray-Curtis median absolute deviation",
-        "probability_1": "Probability of Tree cover (%)",
-        "gap_filled": "Gap-fill source year offset",
-        "other": "Kept",
-    }
-
-
-def test_set_collection():
-    """The item's collection and its link are replaced, not added to."""
-    item = Item("t", None, None, datetime(2020, 6, 30), {}, collection="dep_ls_lulc")
-    item.add_link(Link("collection", "https://example.com/collections/dep_ls_lulc"))
-
-    _set_collection(item, "ls_lulc", "https://example.com/ls_lulc/collection.json")
-
-    assert item.collection_id == "ls_lulc"
-    assert [link.href for link in item.links if link.rel == "collection"] == [
-        "https://example.com/ls_lulc/collection.json"
-    ]

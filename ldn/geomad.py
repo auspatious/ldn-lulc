@@ -300,14 +300,3 @@ class GeoMADProcessor(Processor):
             window=f"{int(years.min())}/{int(years.max())}",
             nominal_datetime=f"{self.year}-06-30T00:00:00Z",
         )
-
-
-def geomad_thumbnail(data: Dataset) -> DataArray:
-    """True colour RGBA of a GeoMAD's geomedian, for its STAC item's thumbnail. Transparent where there's no data.
-
-    Stretched from 7,500 to 12,000 (Landsat Collection 2 digital numbers), as in the README's map example.
-    """
-    rgb = np.stack([data[band].values for band in ("red", "green", "blue")])
-    scaled = np.clip((rgb.astype("float32") - 7_500) / 4_500 * 255, 0, 255)
-    alpha = np.where((rgb == 0).any(axis=0), 0, 255)
-    return DataArray(np.concatenate([scaled, alpha[None]]).astype("uint8"), dims=("band", "y", "x"))

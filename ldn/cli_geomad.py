@@ -16,20 +16,21 @@ from ldn.geomad import (
     USGS_COLLECTION,
     GeoMADProcessor,
     InsufficientScenesError,
-    geomad_thumbnail,
 )
 from ldn.grids import get_gridspec
-from ldn.raster import LANDSAT_OFFSET, LANDSAT_SCALE, AwsStacTask, build_pipeline_components, stac_providers
+from ldn.pipeline import AwsStacTask, build_pipeline_components
+from ldn.raster import LANDSAT_OFFSET, LANDSAT_SCALE
+from ldn.stac import geomad_thumbnail
 from ldn.utils import (
     GEOMAD_DATASET_ID,
     GEOMAD_VERSION,
     LS7_YEAR_THRESHOLD,
     SENSOR,
     SOURCE_COOP_PREFIX_GEOMAD,
-    get_public_url_base,
     is_bucket_source_coop,
     owner_for_region,
     parse_tile_id,
+    product_url,
     source_coop_collection,
 )
 
@@ -192,12 +193,8 @@ def run(
 
     configure_s3_access_profile()  # Access must be configured here for Dask.
 
-    # TODO: Could this block be a function because it will be done in cli_stac_collection.py?
     _is_source_coop = is_bucket_source_coop(bucket)
-    public_url = get_public_url_base(bucket)
-    if _is_source_coop:
-        public_url = f"{public_url}/{SOURCE_COOP_PREFIX_GEOMAD}"
-    collection_url_root = collection_url_root or f"{public_url}/collections"
+    collection_url_root = collection_url_root or f"{product_url(bucket, GEOMAD_DATASET_ID)}/collections"
 
     components = build_pipeline_components(
         tile_id_tuple,
@@ -268,7 +265,6 @@ def run(
                 searcher=searcher,
                 loader=loader,
                 processor=processor,
-                providers=stac_providers(GEOMAD_DATASET_ID, _is_source_coop),
                 logger=logger,
                 writer=writer,
                 stac_creator=stac_creator,

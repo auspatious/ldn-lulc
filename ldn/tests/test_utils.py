@@ -12,6 +12,7 @@ from ldn.utils import (
     owner_for_region,
     parse_tile_id,
     parse_years,
+    product_url,
     source_coop_prefix,
     version_for_dataset,
 )
@@ -130,3 +131,16 @@ def test_parse_years_invalid(years, match):
 def test_model_key(bucket, key):
     """Models are in the bucket's LULC collection folder."""
     assert model_key(bucket, "0-2-2", "m.joblib") == key
+
+
+@pytest.mark.parametrize(
+    "bucket,url_root,expected",
+    [
+        ("dep-public-staging", None, "https://s3.us-west-2.amazonaws.com/dep-public-staging"),
+        ("dep-public-staging", "https://stac.example.com", "https://stac.example.com"),
+        ("us-west-2.opendata.source.coop", None, "https://data.source.coop/auspatious/lulc-sids"),
+    ],
+)
+def test_product_url(bucket, url_root, expected):
+    """The bucket's (or url_root's) URL, under the product's prefix on Source.Coop."""
+    assert product_url(bucket, "lulc", url_root) == expected

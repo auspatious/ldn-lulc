@@ -1,4 +1,3 @@
-import asyncio
 import json
 import logging
 import sys
@@ -7,27 +6,22 @@ from typing import Annotated, Literal
 import obstore
 import typer
 from dep_tools.aws import s3_store
-from dep_tools.stac_geoparquet import PARQUET_MEDIA_TYPE, read_stac_items, write_stac_geoparquet
 
 from ldn import get_version
 from ldn.cli_geomad import geomad_app
 from ldn.cli_grid import cli_grid_app
-from ldn.cli_stac_collection import collection_app
+from ldn.cli_stac import stac_app
 from ldn.grids import get_grid_tiles
 from ldn.lulc import run_classify_task
-from ldn.raster import PrefixedS3ItemPath
+from ldn.pipeline import PrefixedS3ItemPath
 from ldn.training_data import cli_training_app
 from ldn.utils import (
     BUCKET_REGION,
     GEOMAD_VERSION,
     LULC_VERSION,
     SENSOR,
-    LdnError,
-    build_prefix,
     dataset_prefix,
-    get_pathstyle_url_base,
     get_public_url_base,
-    get_stac_geoparquet_key,
     is_bucket_source_coop,
     owner_for_region,
     parse_tile_id,
@@ -57,7 +51,7 @@ classify_app.command("run")(run_classify_task)
 app.add_typer(classify_app, name="lulc", help="Commands for LULC classification.")
 app.add_typer(cli_training_app, name="training", help="Commands for generating training data.")
 app.add_typer(geomad_app, name="geomad", help="Commands for working with GeoMAD.")
-app.add_typer(collection_app, name="collection", help="Commands for working with STAC Collections and indexes.")
+app.add_typer(stac_app, name="stac", help="Commands for making STAC collections and STAC-Geoparquet indexes.")
 
 
 # Work for version and --version
@@ -210,83 +204,6 @@ def print_tasks(
     sys.stdout.write(tasks_json_str)
     logger.info(f"{len(input_tasks)} tasks output for years: {years} and region: {region}.")
     return
-
-
-@app.command()
-def index_to_stac_geoparquet(
-    dataset: Literal["geomad", "lulc"] = typer.Option(..., help="Dataset type to index: 'geomad', or 'lulc'."),
-    geomad_version: str = typer.Option(GEOMAD_VERSION, help="Version string for GeoMAD dataset."),
-    lulc_version: str = typer.Option(LULC_VERSION, help="Version string for LULC dataset."),
-    bucket: str = typer.Option(..., help="S3 bucket to read the STAC items from and write the index to."),
-    product_owner: str | None = typer.Option(None, help="Required if single_region is True."),
-    single_region: bool = typer.Option(
-        ...,
-        help="Whether to use the single region prefix (e.g. 'dep_ls_geomad') or the generic prefix (e.g. 'ls_geomad').",
-    ),
-    sensor: str = typer.Option(SENSOR, help="Sensor name, e.g. 'ls' for Landsat."),
-) -> None:
-    """Build STAC-Geoparquet indexes from STAC items for given dataset and region(s).
-    Find all STAC items across all targets and write a single combined Geoparquet.
-
-    Reads from all prefixes, writes to a single region (e.g. dep_ls_geomad) or a generic prefix (e.g. ls_geomad)
-     depending on the single_region flag.
-
-    Args:
-        dataset: Which dataset to index, e.g. 'geomad' or 'lulc'.
-        region: Which region to index, e.g. 'pacific', 'non-pacific', or 'all'.
-        geomad_version: Version string for GeoMAD dataset (used in S3 key paths).
-        lulc_version: Version string for LULC dataset (used in S3 key paths).
-        bucket: S3 bucket to read from and write to.
-        product_owner: Optional override for the product owner prefix (derived from region if not set).
-        single_region: Whether to use the single region prefix (e.g. 'dep_ls_geomad') or the generic many-region
-          prefix (e.g. 'ls_geomad').
-        sensor: Sensor name, e.g. 'ls' for Landsat.
-        Returns:
-            The URL to the generated STAC-Geoparquet file.
-    """
-    version = version_for_dataset(dataset, geomad_version, lulc_version)
-
-    prefixes_to_index: list[str] = []
-    parquet_key: str = ""
-    if single_region:
-        if not product_owner:
-            raise LdnError("product_owner must be provided when single_region is True.")
-        prefix = build_prefix(bucket, product_owner, sensor, dataset, version)
-        prefixes_to_index.append(prefix)
-        parquet_key = get_stac_geoparquet_key(bucket, product_owner, sensor, dataset, version)
-    else:
-        for r in ["pacific", "non-pacific"]:
-            r_owner = owner_for_region(r)
-            prefix = build_prefix(bucket, r_owner, sensor, dataset, version)
-            prefixes_to_index.append(prefix)
-        # product_owner?
-        parquet_key = get_stac_geoparquet_key(bucket, product_owner, sensor, dataset, version)
-
-    logging.info(f"{len(prefixes_to_index)} prefixes to index: {prefixes_to_index}")
-
-    store = s3_store(bucket, BUCKET_REGION, default_content_type=PARQUET_MEDIA_TYPE)
-    counts: dict[str, int] = {}
-
-    async def batches():
-        """Yield the STAC items under each prefix in batches, counting them."""
-        for prefix in prefixes_to_index:
-            counts[prefix] = 0
-            # With a trailing slash, so e.g. version '0-2-1' doesn't also list '0-2-10'.
-            async for batch in read_stac_items(store, f"{prefix}/"):
-                counts[prefix] += len(batch)
-                yield batch
-            logger.info(f"Found {counts[prefix]} STAC items for prefix '{prefix}'.")
-            if not counts[prefix]:
-                logger.warning(f"No STAC items found for '{prefix}', skipping.")
-        # Raising stops the write before it finishes, so no empty index is written.
-        if not any(counts.values()):
-            raise LdnError("No STAC items found under any prefix, cannot build index.")
-
-    # Streamed: items are read concurrently and written as they arrive.
-    url = f"{get_pathstyle_url_base(bucket)}/{parquet_key}"
-    logger.info(f"Writing STAC-Geoparquet to {url}")
-    count = asyncio.run(write_stac_geoparquet(batches(), parquet_key, store))
-    logger.info(f"Done. Wrote {count} items to {url}. Is single region: {single_region}. Counts per prefix: {counts}")
 
 
 if __name__ == "__main__":

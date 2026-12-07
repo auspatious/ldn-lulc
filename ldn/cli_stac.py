@@ -1,4 +1,5 @@
 # Based on https://github.com/digitalearthpacific/dep-stac/blob/main/dep_collections/dep_ls_geomad.py
+import asyncio
 import json
 import logging
 from typing import Annotated, Literal
@@ -6,119 +7,40 @@ from typing import Annotated, Literal
 import obstore
 import typer
 from dep_tools.aws import s3_store
-from dep_tools.stac_utils import PROCESSING_SCHEMA
+from dep_tools.stac_geoparquet import PARQUET_MEDIA_TYPE, read_stac_items, write_stac_geoparquet
 from pystac import (
-    Collection,
-    Extent,
-    ItemAssetDefinition,
-    ItemCollection,
     Link,
     MediaType,
-    SpatialExtent,
-    Summaries,
-    TemporalExtent,
 )
-from pystac.extensions.classification import ClassificationExtension
-from shapely import box, unary_union
 
-from ldn.lulc import model_item_id
-from ldn.raster import ASSET_TITLES, stac_providers, visualisation_link
-from ldn.typology import stac_classes
+from ldn.stac import build_collection, calc_stac_extent, model_item_id, visualisation_link
 from ldn.utils import (
     BUCKET_REGION,
     GEOMAD_VERSION,
-    LULC_NODATA,
     LULC_VERSION,
     MODEL_VERSION,
     SENSOR,
     LdnError,
+    build_prefix,
     dataset_prefix,
+    get_pathstyle_url_base,
     get_public_url_base,
     get_stac_geoparquet_key,
     is_bucket_source_coop,
     load_stac_geoparquet_features,
     model_key,
+    owner_for_region,
+    product_url,
     source_coop_collection,
     source_coop_prefix,
     version_for_dataset,
 )
 
-collection_app = typer.Typer()
+stac_app = typer.Typer()
 logger = logging.getLogger(__name__)
 
 
-def _run_create_collection(
-    dataset: Literal["geomad", "lulc"], extent: Extent, single_region: bool, source_coop: bool
-) -> Collection:
-    """Create a STAC Collection for the GeoMAD or LULC dataset.
-
-    Args:
-        dataset: Which dataset, 'geomad' or 'lulc'.
-        extent (Extent): The spatial and temporal extent of the collection.
-        single_region (bool): Whether the collection is for a single region (changes path/id).
-        source_coop (bool): Whether the data is hosted on Source Cooperative, otherwise Digital Earth Pacific hosts it.
-            Digital Earth Pacific is always a processor.
-
-    Returns:
-        Collection: A STAC Collection object.
-    """
-    if dataset == "geomad":
-        title = "Landsat GeoMAD"
-        description = "Landsat Geometric Median and Absolute Deviations (GeoMAD) over the Pacific."
-        keywords = ["GeoMAD", "Pacific"]
-        extensions = []
-    else:
-        title = "Landsat Land Use/Land Cover"
-        description = (
-            "Annual land use/land cover classification of Landsat GeoMAD over Small Island Developing States, "
-            "with the probability of each class."
-        )
-        keywords = ["Land use", "Land cover", "Small Island Developing States"]
-        extensions = [ClassificationExtension.get_schema_uri()]
-
-    collection = Collection(
-        id=f"dep_ls_{dataset}" if single_region else f"ls_{dataset}",
-        description=description,
-        title=title,
-        extent=extent,
-        license="CC-BY-4.0",
-        keywords=["Landsat", *keywords],
-        stac_extensions=[PROCESSING_SCHEMA, *extensions],
-        providers=stac_providers(dataset, source_coop),
-        summaries=Summaries({"gsd": [30], "platform": ["landsat-5", "landsat-7", "landsat-8", "landsat-9"]}),
-    )
-    collection.item_assets = {
-        name: ItemAssetDefinition.create(title=title, description=None, media_type=MediaType.COG, roles=["data"])
-        for name, title in ASSET_TITLES[dataset].items()
-    }
-    if dataset == "lulc":
-        # Each item also describes its classes (see ldn.lulc._add_lulc_stac_metadata).
-        ClassificationExtension.ext(collection.item_assets["classification"]).classes = stac_classes(LULC_NODATA)
-    return collection
-
-
-def calc_stac_extent(item_collection: ItemCollection) -> Extent:
-    """Calculate spatial and temporal extents for the collection."""
-    all_boxes = [box(*item.bbox) for item in item_collection if item.bbox is not None]
-    total_bounds = unary_union(all_boxes).bounds  # (minx, miny, maxx, maxy)
-    spatial_extent = SpatialExtent(bboxes=[list(total_bounds)])
-
-    datetimes = []
-    for item in item_collection:
-        if item.datetime:
-            datetimes.append(item.datetime)
-        md = item.common_metadata
-        if md.start_datetime:
-            datetimes.append(md.start_datetime)
-        if md.end_datetime:
-            datetimes.append(md.end_datetime)
-
-    temporal_extent = TemporalExtent(intervals=[[min(datetimes), max(datetimes)]])
-
-    return Extent(spatial_extent, temporal_extent)
-
-
-@collection_app.command()
+@stac_app.command()
 def create_collection(
     dataset: Annotated[Literal["geomad", "lulc"], typer.Option(help="Dataset name, e.g. 'geomad' or 'lulc'.")],
     single_region: Annotated[
@@ -159,10 +81,8 @@ def create_collection(
 
     version = version_for_dataset(dataset, geomad_version, lulc_version)
 
-    public_url = url_root or get_public_url_base(bucket)
+    public_url = product_url(bucket, dataset, url_root)
     _is_source_coop = is_bucket_source_coop(bucket)
-    if _is_source_coop:
-        public_url = f"{public_url}/{source_coop_prefix(dataset)}"
     _dataset_prefix = dataset_prefix(product_owner, sensor, dataset)
     collection_url_root = f"{public_url}/collections/{_dataset_prefix}"
 
@@ -170,7 +90,7 @@ def create_collection(
 
     item_collection = load_stac_geoparquet_features(bucket, parquet_key)
     extent = calc_stac_extent(item_collection)
-    collection = _run_create_collection(dataset, extent, single_region, _is_source_coop)
+    collection = build_collection(dataset, extent, single_region, _is_source_coop)
 
     key = f"{_dataset_prefix}/collection.json"
     if _is_source_coop:
@@ -215,3 +135,80 @@ def create_collection(
         # TODO: update https://github.com/digitalearthpacific/dep-stac/blob/main/dep_collections/dep_ls_geomad.py
     else:
         print(f"Wrote collection to {collection.get_self_href()}")
+
+
+@stac_app.command(name="index")
+def index_to_stac_geoparquet(
+    dataset: Literal["geomad", "lulc"] = typer.Option(..., help="Dataset type to index: 'geomad', or 'lulc'."),
+    geomad_version: str = typer.Option(GEOMAD_VERSION, help="Version string for GeoMAD dataset."),
+    lulc_version: str = typer.Option(LULC_VERSION, help="Version string for LULC dataset."),
+    bucket: str = typer.Option(..., help="S3 bucket to read the STAC items from and write the index to."),
+    product_owner: str | None = typer.Option(None, help="Required if single_region is True."),
+    single_region: bool = typer.Option(
+        ...,
+        help="Whether to use the single region prefix (e.g. 'dep_ls_geomad') or the generic prefix (e.g. 'ls_geomad').",
+    ),
+    sensor: str = typer.Option(SENSOR, help="Sensor name, e.g. 'ls' for Landsat."),
+) -> None:
+    """Build STAC-Geoparquet indexes from STAC items for given dataset and region(s).
+    Find all STAC items across all targets and write a single combined Geoparquet.
+
+    Reads from all prefixes, writes to a single region (e.g. dep_ls_geomad) or a generic prefix (e.g. ls_geomad)
+     depending on the single_region flag.
+
+    Args:
+        dataset: Which dataset to index, e.g. 'geomad' or 'lulc'.
+        region: Which region to index, e.g. 'pacific', 'non-pacific', or 'all'.
+        geomad_version: Version string for GeoMAD dataset (used in S3 key paths).
+        lulc_version: Version string for LULC dataset (used in S3 key paths).
+        bucket: S3 bucket to read from and write to.
+        product_owner: Optional override for the product owner prefix (derived from region if not set).
+        single_region: Whether to use the single region prefix (e.g. 'dep_ls_geomad') or the generic many-region
+          prefix (e.g. 'ls_geomad').
+        sensor: Sensor name, e.g. 'ls' for Landsat.
+        Returns:
+            The URL to the generated STAC-Geoparquet file.
+    """
+    version = version_for_dataset(dataset, geomad_version, lulc_version)
+
+    prefixes_to_index: list[str] = []
+    parquet_key: str = ""
+    if single_region:
+        if not product_owner:
+            raise LdnError("product_owner must be provided when single_region is True.")
+        prefix = build_prefix(bucket, product_owner, sensor, dataset, version)
+        prefixes_to_index.append(prefix)
+        parquet_key = get_stac_geoparquet_key(bucket, product_owner, sensor, dataset, version)
+    else:
+        for r in ["pacific", "non-pacific"]:
+            r_owner = owner_for_region(r)
+            prefix = build_prefix(bucket, r_owner, sensor, dataset, version)
+            prefixes_to_index.append(prefix)
+        # product_owner?
+        parquet_key = get_stac_geoparquet_key(bucket, product_owner, sensor, dataset, version)
+
+    logging.info(f"{len(prefixes_to_index)} prefixes to index: {prefixes_to_index}")
+
+    store = s3_store(bucket, BUCKET_REGION, default_content_type=PARQUET_MEDIA_TYPE)
+    counts: dict[str, int] = {}
+
+    async def batches():
+        """Yield the STAC items under each prefix in batches, counting them."""
+        for prefix in prefixes_to_index:
+            counts[prefix] = 0
+            # With a trailing slash, so e.g. version '0-2-1' doesn't also list '0-2-10'.
+            async for batch in read_stac_items(store, f"{prefix}/"):
+                counts[prefix] += len(batch)
+                yield batch
+            logger.info(f"Found {counts[prefix]} STAC items for prefix '{prefix}'.")
+            if not counts[prefix]:
+                logger.warning(f"No STAC items found for '{prefix}', skipping.")
+        # Raising stops the write before it finishes, so no empty index is written.
+        if not any(counts.values()):
+            raise LdnError("No STAC items found under any prefix, cannot build index.")
+
+    # Streamed: items are read concurrently and written as they arrive.
+    url = f"{get_pathstyle_url_base(bucket)}/{parquet_key}"
+    logger.info(f"Writing STAC-Geoparquet to {url}")
+    count = asyncio.run(write_stac_geoparquet(batches(), parquet_key, store))
+    logger.info(f"Done. Wrote {count} items to {url}. Is single region: {single_region}. Counts per prefix: {counts}")
