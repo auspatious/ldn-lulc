@@ -106,8 +106,11 @@ index-geomad-test-dep-staging:
 # Geomad version: 0-2-1 in DEP staging and Source.Coop. 0-3-0 in DEP public.
 # TODO: read from prod because it is more up-to-date than staging, should we use prod?
 # Or read from and write to the same env?
-# Training and test samples for a list of tiles (both regions). Both regions are written under dep_ls_lulc.
+# Training and test samples for a list of tiles (both regions), written to each region's LULC folder in TRAINING_BUCKET:
+# dep_ls_lulc for the Pacific, ci_ls_lulc for non-Pacific (e.g. make training-data-generate
+# TRAINING_BUCKET=$(SOURCE_COOP_BUCKET)).
 # Pacific GeoMAD is read from dep_ls_geomad. Non-Pacific GeoMAD is read from the many-region index on Source.Coop.
+TRAINING_BUCKET ?= $(DEP_STAGING_BUCKET)
 # Usage: $(call generate_samples,<tiles>,<train|test>,<year>)
 define generate_samples
 	for site in $(1); do \
@@ -128,9 +131,7 @@ define generate_samples
 			--country-code "$$country_code" \
 			--geomad-version 0-2-1 \
 			$$geomad_args \
-			--output-bucket $(DEP_STAGING_BUCKET) \
-			--single-region-output \
-			--product-owner-output dep \
+			--output-bucket $(TRAINING_BUCKET) \
 			--split $(2) \
 			--no-overwrite; \
 	done;
@@ -148,7 +149,7 @@ training-data-generate-years:
 
 #### Make the model using ldn-lulc/notebooks/1_Train_Model.ipynb
 
-# Frozen held-out test set. Never train on this. Written to dep_ls_lulc/test_data/.
+# Frozen held-out test set. Never train on this. Written to each region's LULC folder in TRAINING_BUCKET, in test_data/.
 test-data-generate:
 	$(call generate_samples,$(TEST_TILES),test,2020)
 

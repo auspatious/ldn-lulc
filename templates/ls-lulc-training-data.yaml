@@ -132,7 +132,8 @@ spec:
             memory: 28Gi
             cpu: 2
         command: [ldn]
-        # GeoMAD for both regions from the many-region index on Source.Coop. Both regions are written under dep_ls_lulc.
+        # GeoMAD for both regions from the many-region index on Source.Coop. Written to the region's LULC folder in the
+        # output bucket: dep_ls_lulc for the Pacific, ci_ls_lulc for non-Pacific.
         args:
           - training
           - generate-training-data
@@ -155,9 +156,6 @@ spec:
           - --no-single-region-geomad
           - --output-bucket
           - "{{ workflow.parameters.output-bucket }}"
-          - --single-region-output
-          - --product-owner-output
-          - dep
           - --split
           - "{{ workflow.parameters.split }}"
           - "{{ workflow.parameters.overwrite }}"
