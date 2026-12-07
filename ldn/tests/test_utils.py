@@ -4,10 +4,12 @@ from ldn.utils import (
     NON_PACIFIC_OWNER,
     PACIFIC_OWNER,
     LdnError,
+    collection_key,
     dataset_prefix,
     get_pathstyle_url_base,
     get_public_url_base,
     get_stac_geoparquet_key,
+    index_key,
     lulc_key,
     model_key,
     owner_for_region,
@@ -161,3 +163,13 @@ def test_product_url(bucket, url_root, expected):
 def test_lulc_key(bucket, region, key):
     """Training and test data are in the region's LULC folder, like its LULC items."""
     assert lulc_key(bucket, region, f"training_data/0-0-1/{region}/066/021/2020/samples.csv") == key
+
+
+@pytest.mark.parametrize(
+    "bucket,folder",
+    [("dep-public-staging", "dep_ls_lulc"), ("us-west-2.opendata.source.coop", "auspatious/lulc-sids/ls_lulc")],
+)
+def test_collection_folder_keys(bucket, folder):
+    """The bucket's collection, index and models are in its one collection folder."""
+    assert collection_key(bucket, "ls", "lulc", "collection.json") == f"{folder}/collection.json"
+    assert index_key(bucket, "ls", "lulc", "0-0-1") == f"{folder}/0-0-1/{folder.split('/')[-1]}.parquet"

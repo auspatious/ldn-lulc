@@ -1,7 +1,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Workflow
 metadata:
-  generateName: index-
+  generateName: index-collection-
   namespace: argo
 spec:
   entrypoint: workflow-entrypoint
@@ -45,12 +45,6 @@ spec:
       - name: bucket
         # value: "dep-public-staging" # DEP Staging
         value: "dep-public-data" # DEP Prod
-      - name: single-region
-        value: "--single-region" # For single region products e.g. DEP.
-        # value: "--no-single-region" # For places with both regions e.g. Source Coop.
-      - name: product-owner
-        value: "dep" # required if single-region is true
-        # value: "" # Leave empty for non-single-region products e.g. Source Coop. "None" would be used as an owner.
       - name: collection-url-root
         # value: "https://stac.staging.digitalearthpacific.io/collections" # DEP Staging
         value: "https://stac.digitalearthpacific.org/collections" # DEP Prod
@@ -87,9 +81,6 @@ spec:
           - "{{ workflow.parameters.geomad-version }}"
           - --lulc-version
           - "{{ workflow.parameters.lulc-version }}"
-          - "{{ workflow.parameters.single-region }}"
-          - --product-owner
-          - "{{ workflow.parameters.product-owner }}"
           - --bucket
           - "{{ workflow.parameters.bucket }}"
 
@@ -114,10 +105,7 @@ spec:
     #       - "{{ workflow.parameters.geomad-version }}"
     #       - --lulc-version
     #       - "{{ workflow.parameters.lulc-version }}"
-    #       - --product-owner
-    #       - "{{ workflow.parameters.product-owner }}"
     #       - --collection-url-root
     #       - "{{ workflow.parameters.collection-url-root }}"
-    #       - "{{ workflow.parameters.single-region }}"
     #       - --bucket
     #       - "{{ workflow.parameters.bucket }}"

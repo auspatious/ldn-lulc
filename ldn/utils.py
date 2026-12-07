@@ -350,14 +350,40 @@ def lulc_key(bucket: str, region: Literal["pacific", "non-pacific"], path: str) 
     return build_prefix(bucket, owner_for_region(region), SENSOR, LULC_DATASET_ID, path)
 
 
-def model_key(bucket: str, version: str, filename: str) -> str:
-    """S3 key of a file of a model version, which covers both regions, in the bucket's LULC collection folder.
+def collection_id(bucket: str, sensor: str, dataset: Literal["geomad", "lulc"]) -> str:
+    """ID of a bucket's collection of a dataset, which also names its folder and STAC-Geoparquet index.
+
+    'ls_geomad' on Source.Coop, for both regions. 'dep_ls_geomad' in DEP's buckets, which is also the Pacific items'
+    folder.
+    """
+    return dataset_prefix(None if is_bucket_source_coop(bucket) else PACIFIC_OWNER, sensor, dataset)
+
+
+def collection_key(bucket: str, sensor: str, dataset: Literal["geomad", "lulc"], path: str) -> str:
+    """S3 key of a path in the bucket's collection folder.
+
+    It has the collection, the STAC-Geoparquet index of every item in the bucket, and for LULC the models and the
+    training and test data. Items are in their region's folder instead.
 
     e.g. dep_ls_lulc/models/0-2-2/lulc_random_forest_model.joblib
          auspatious/lulc-sids/ls_lulc/models/0-2-2/lulc_random_forest_model.joblib   (Source.Coop)
     """
-    owner = None if is_bucket_source_coop(bucket) else PACIFIC_OWNER
-    return build_prefix(bucket, owner, SENSOR, LULC_DATASET_ID, f"models/{version}/{filename}")
+    key = f"{collection_id(bucket, sensor, dataset)}/{path}"
+    return f"{source_coop_prefix(dataset)}/{key}" if is_bucket_source_coop(bucket) else key
+
+
+def index_key(bucket: str, sensor: str, dataset: Literal["geomad", "lulc"], version: str) -> str:
+    """S3 key of a dataset version's STAC-Geoparquet index, of every item in the bucket.
+
+    e.g. dep_ls_geomad/0-3-0/dep_ls_geomad.parquet
+         auspatious/geomad-sids/ls_geomad/0-2-1/ls_geomad.parquet   (Source.Coop)
+    """
+    return collection_key(bucket, sensor, dataset, f"{version}/{collection_id(bucket, sensor, dataset)}.parquet")
+
+
+def model_key(bucket: str, version: str, filename: str) -> str:
+    """S3 key of a file of a model version, which covers both regions, in the bucket's LULC collection folder."""
+    return collection_key(bucket, SENSOR, LULC_DATASET_ID, f"models/{version}/{filename}")
 
 
 # project the current land cover classes to UNCCD, based on the given mapping directory
