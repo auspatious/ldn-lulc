@@ -7,18 +7,23 @@ import typer
 from pystac import (
     Collection,
     Extent,
+    ItemAssetDefinition,
     ItemCollection,
     Link,
+    MediaType,
     SpatialExtent,
     Summaries,
     TemporalExtent,
 )
+from pystac.extensions.classification import ClassificationExtension
 from shapely import box, unary_union
 
 from ldn.aws import s3_client
-from ldn.raster import MAD_BANDS, PROCESSING_EXTENSION, REFLECTANCE_BANDS, stac_providers, visualisation_link
+from ldn.raster import ASSET_TITLES, PROCESSING_EXTENSION, stac_providers, visualisation_link
+from ldn.typology import stac_classes
 from ldn.utils import (
     GEOMAD_VERSION,
+    LULC_NODATA,
     LULC_VERSION,
     SENSOR,
     LdnError,
@@ -27,6 +32,7 @@ from ldn.utils import (
     get_stac_geoparquet_key,
     is_bucket_source_coop,
     load_stac_geoparquet_features,
+    source_coop_collection,
     source_coop_prefix,
     version_for_dataset,
 )
@@ -41,6 +47,7 @@ def _run_create_collection(
     """Create a STAC Collection for the GeoMAD or LULC dataset.
 
     Args:
+        dataset: Which dataset, 'geomad' or 'lulc'.
         extent (Extent): The spatial and temporal extent of the collection.
         single_region (bool): Whether the collection is for a single region (changes path/id).
         source_coop (bool): Whether the data is hosted on Source Cooperative, otherwise Digital Earth Pacific hosts it.
@@ -50,64 +57,38 @@ def _run_create_collection(
         Collection: A STAC Collection object.
     """
     if dataset == "geomad":
-        mad_names = {"emad": "Euclidean", "smad": "Spectral", "bcmad": "Bray-curtis"}
-
-        collection_id = "dep_ls_geomad" if single_region else "ls_geomad"
-        return Collection(
-            id=collection_id,
-            description="Landsat Geometric Median and Absolute Deviations (GeoMAD) over the Pacific.",
-            title="Landsat GeoMAD",
-            extent=extent,
-            license="CC-BY-4.0",
-            keywords=["Landsat", "GeoMAD", "Pacific"],
-            stac_extensions=[PROCESSING_EXTENSION],
-            providers=stac_providers(dataset, source_coop),
-            summaries=Summaries(
-                {
-                    "gsd": [30],
-                    "eo:bands": [
-                        {
-                            "name": band,
-                            "common_name": band,
-                            "description": f"Median for {band} band",
-                            "min": 0,
-                            "max": 36_000,
-                            "nodata": 0,
-                        }
-                        for band in REFLECTANCE_BANDS
-                    ]
-                    + [
-                        {
-                            "name": band,
-                            "common_name": f"{mad_names[band]} MAD",
-                            "description": f"{mad_names[band]} median absolute deviations across all bands",
-                            "min": 0,
-                            "max": 36_000,
-                            "nodata": 0,
-                        }
-                        for band in MAD_BANDS
-                    ]
-                    + [
-                        {
-                            "name": "count",
-                            "common_name": "Count clear",
-                            "description": "Count of clear observations",
-                            "min": 0,
-                            "max": 9999,
-                            "nodata": 9999,
-                        }
-                    ],
-                    "platform": ["landsat-5", "landsat-7", "landsat-8", "landsat-9"],
-                },
-            ),
-        )
+        title = "Landsat GeoMAD"
+        description = "Landsat Geometric Median and Absolute Deviations (GeoMAD) over the Pacific."
+        keywords = ["GeoMAD", "Pacific"]
+        extensions = []
     else:
-        # TODO: Make a collection for LULC.
-        # TODO: Add classification and processing STAC extensions for LULC.
-        # TODO: Fields shared by every item (e.g. providers, classification:classes, the model link) could move to the
-        # collection (item_assets for asset fields) instead of being repeated in each item, if items don't need to
-        # describe themselves without a collection.
-        raise NotImplementedError(f"Collection for dataset '{dataset}' is not implemented yet.")
+        title = "Landsat Land Use/Land Cover"
+        description = (
+            "Annual land use/land cover classification of Landsat GeoMAD over Small Island Developing States, "
+            "with the probability of each class."
+        )
+        keywords = ["Land use", "Land cover", "Small Island Developing States"]
+        extensions = [ClassificationExtension.get_schema_uri()]
+
+    collection = Collection(
+        id=f"dep_ls_{dataset}" if single_region else f"ls_{dataset}",
+        description=description,
+        title=title,
+        extent=extent,
+        license="CC-BY-4.0",
+        keywords=["Landsat", *keywords],
+        stac_extensions=[PROCESSING_EXTENSION, *extensions],
+        providers=stac_providers(dataset, source_coop),
+        summaries=Summaries({"gsd": [30], "platform": ["landsat-5", "landsat-7", "landsat-8", "landsat-9"]}),
+    )
+    collection.item_assets = {
+        name: ItemAssetDefinition.create(title=title, description=None, media_type=MediaType.COG, roles=["data"])
+        for name, title in ASSET_TITLES[dataset].items()
+    }
+    if dataset == "lulc":
+        # Each item also describes its classes (see ldn.lulc._add_lulc_stac_metadata).
+        ClassificationExtension.ext(collection.item_assets["classification"]).classes = stac_classes(LULC_NODATA)
+    return collection
 
 
 def calc_stac_extent(item_collection: ItemCollection) -> Extent:
@@ -157,9 +138,6 @@ def create_collection(
             help="Must be set if single_region.",
         ),
     ] = None,
-    has_stac_api: Annotated[
-        bool, typer.Option(help="Whether the collection will be served via a STAC API (default: False).")
-    ] = False,
 ):
     """Create and write a STAC collection JSON for the specified dataset."""
 
@@ -181,19 +159,21 @@ def create_collection(
     extent = calc_stac_extent(item_collection)
     collection = _run_create_collection(dataset, extent, single_region, _is_source_coop)
 
+    key = f"{_dataset_prefix}/collection.json"
+    if _is_source_coop:
+        key = f"{source_coop_prefix(dataset)}/{key}"
+
     collection.remove_links("root")
     collection.remove_links("self")
-    collection.set_self_href(f"{collection_url_root}")
+    # Source.Coop's collection is the static file written here, which its items link to.
+    collection.set_self_href(source_coop_collection(sensor, dataset)[1] if _is_source_coop else collection_url_root)
     collection.add_link(visualisation_link())
-    if has_stac_api:
+    # DEP serves its collections from a STAC API. Source.Coop's is a static file.
+    if not _is_source_coop:
         collection.add_link(Link(rel="root", target=public_url, media_type="application/json"))
         collection.add_link(Link(rel="items", target=f"{collection_url_root}/items", media_type="application/geo+json"))
 
     collection.validate()
-
-    if _is_source_coop:
-        _dataset_prefix = f"{_dataset_prefix}/{source_coop_prefix(dataset)}"
-    key = f"{_dataset_prefix}/collection.json"
 
     collection_dict = collection.to_dict()
 
@@ -204,9 +184,9 @@ def create_collection(
         ContentType="application/json",
     )
 
-    if has_stac_api:
+    if not _is_source_coop:
         print(f"Wrote collection to {collection_url_root}")
         # Writes: https://dep-public-staging.s3.us-west-2.amazonaws.com/dep_ls_geomad/collection.json
         # TODO: update https://github.com/digitalearthpacific/dep-stac/blob/main/dep_collections/dep_ls_geomad.py
     else:
-        print(f"Wrote collection to {public_url}/{key}")
+        print(f"Wrote collection to {collection.get_self_href()}")

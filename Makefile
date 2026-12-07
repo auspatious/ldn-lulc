@@ -93,15 +93,14 @@ index-geomad-test-dep-staging:
 	--bucket $(DEP_STAGING_BUCKET);
 
 # TODO: Collections in this repo are just for Source.Coop. DEP collections are controlled by dep-stac.
-collection-geomad-test-dep-staging:
-	ldn collection create-collection \
-	--dataset geomad \
-	--geomad-version 0-3-1-test \
-	--url-root="https://stac.staging.digitalearthpacific.io" \
-	--single-region \
-	--product-owner dep \
-	--bucket $(DEP_STAGING_BUCKET) \
-	--has-stac-api;
+# collection-geomad-test-dep-staging:
+# 	ldn collection create-collection \
+# 	--dataset geomad \
+# 	--geomad-version 0-3-1-test \
+# 	--url-root="https://stac.staging.digitalearthpacific.io" \
+# 	--single-region \
+# 	--product-owner dep \
+# 	--bucket $(DEP_STAGING_BUCKET);
 
 
 #### Training Data
@@ -214,6 +213,14 @@ index-lulc-test-dep-staging-ci:
 	--single-region \
 	--product-owner ci \
 	--bucket $(DEP_STAGING_BUCKET);
+
+
+collection-lulc:
+	ldn collection create-collection \
+	--dataset lulc \
+	--lulc-version 0-2-2-test \
+	--no-single-region \
+	--bucket $(SOURCE_COOP_BUCKET);
 
 #### End-to-end tests
 # Manual checks: decimated tiles with a throwaway version, through GeoMAD, its index, LULC and its index.

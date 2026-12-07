@@ -32,7 +32,9 @@ from pystac_client import Client as PyStacClient
 from scipy.ndimage import uniform_filter
 from shapely.geometry import box, shape
 
+from ldn.typology import classes_flipped
 from ldn.utils import (
+    LULC_NODATA,
     WGS84,
     LdnError,
     get_public_url_base,
@@ -46,6 +48,25 @@ REFLECTANCE_BANDS = ["red", "green", "blue", "nir08", "swir16", "swir22"]
 MAD_BANDS = ["emad", "smad", "bcmad"]
 # GeoMAD output bands that the LULC classification pipeline needs (excludes "count").
 GEOMAD_BANDS = REFLECTANCE_BANDS + MAD_BANDS
+# Asset titles, set on each STAC item (AwsStacTask) and in its collection's item_assets.
+ASSET_TITLES = {
+    "geomad": {
+        **{band: f"Geomedian {band}" for band in REFLECTANCE_BANDS},
+        "emad": "Euclidean median absolute deviation",
+        "smad": "Spectral median absolute deviation",
+        "bcmad": "Bray-Curtis median absolute deviation",
+        "count": "Count of clear observations",
+    },
+    "lulc": {
+        "classification": "Land use/land cover class",
+        **{
+            f"probability_{v}": f"Probability of {label} (%)"
+            for v, label in classes_flipped.items()
+            if v != LULC_NODATA
+        },
+        "gap_filled": "Gap-fill source year offset",
+    },
+}
 # Spectral indices added by _calculate_indices.
 INDEX_BANDS = ["ndvi", "ndwi", "mndwi", "mbi", "baei", "bui"]
 
@@ -697,6 +718,24 @@ def _add_processing_extension(item: Item, software: list[str], providers: list[P
     item.common_metadata.providers = providers
 
 
+def _set_asset_titles(item: Item) -> None:
+    """Title a GeoMAD or LULC STAC item's assets from ASSET_TITLES, in place. Other assets keep their titles."""
+    titles = ASSET_TITLES["geomad"] | ASSET_TITLES["lulc"]
+    for name, asset in item.assets.items():
+        asset.title = titles.get(name, asset.title)
+
+
+def _set_collection(item: Item, collection_id: str, href: str) -> None:
+    """Set a STAC item's collection and its link, in place.
+
+    dep-tools links each item to its prefix's collection in a STAC API (e.g. 'dep_ls_lulc'). This overrides it where the
+    collection is elsewhere, e.g. Source.Coop's static file for both regions.
+    """
+    item.collection_id = collection_id
+    item.remove_links("collection")
+    item.add_link(Link("collection", href, media_type="application/json"))
+
+
 # Shared by both GeoMAD creation and LULC classification tasks.
 class AwsStacTask(AreaTask):
     """Area task with search + STAC creation/writing for AWS workflows."""
@@ -714,6 +753,7 @@ class AwsStacTask(AreaTask):
         writer: AwsDsCogWriter,
         stac_creator: StacCreator,
         update_item: Callable[[Item], None] | None = None,
+        collection: tuple[str, str] | None = None,
         used_items: Callable[[ItemCollection], list[Item]] | None = None,
         logger: logging.Logger = logger,
     ):
@@ -723,6 +763,7 @@ class AwsStacTask(AreaTask):
         self.processing_software = processing_software
         self.providers = providers
         self.update_item = update_item
+        self.collection = collection
         self.used_items = used_items
         self.stac_creator = stac_creator
         self.stac_writer = AwsStacWriter(itempath)
@@ -740,6 +781,9 @@ class AwsStacTask(AreaTask):
         stac_item.bbox = _antimeridian_safe_bbox(self.area, stac_item.bbox)
         stac_item.geometry = _antimeridian_safe_geometry(self.area, stac_item.geometry)
         _add_processing_extension(stac_item, self.processing_software, self.providers)
+        _set_asset_titles(stac_item)
+        if self.collection is not None:
+            _set_collection(stac_item, *self.collection)
         stac_item.add_link(visualisation_link())
         # Link to the input items used (Landsat scenes for GeoMAD, GeoMAD items for LULC). Called after processing,
         # because only the processor knows which items it used.

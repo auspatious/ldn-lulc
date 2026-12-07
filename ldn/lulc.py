@@ -34,7 +34,7 @@ from ldn.raster import (
     make_features,
     stac_providers,
 )
-from ldn.typology import classes_flipped, stac_classes
+from ldn.typology import stac_classes
 from ldn.utils import (
     GEOMAD_DATASET_ID,
     GEOMAD_VERSION,
@@ -50,6 +50,7 @@ from ldn.utils import (
     is_bucket_source_coop,
     owner_for_region,
     parse_tile_id,
+    source_coop_collection,
 )
 
 logger = logging.getLogger(__name__)
@@ -406,7 +407,7 @@ def _set_stac_properties(ds: xr.Dataset, year: str) -> xr.Dataset:
 
 
 def _add_lulc_stac_metadata(item: Item, model_path: str, nodata_value: int) -> None:
-    """Link the model used, describe the classification classes and title the assets of a LULC STAC item, in place.
+    """Link the model used and describe the classification classes of a LULC STAC item, in place.
 
     Args:
         item: LULC STAC item.
@@ -424,11 +425,7 @@ def _add_lulc_stac_metadata(item: Item, model_path: str, nodata_value: int) -> N
             title=f"LULC classification model {version.group(1)}" if version else "LULC classification model",
         )
     )
-    item.assets["classification"].title = "Land use/land cover class"
     ClassificationExtension.ext(item.assets["classification"], add_if_missing=True).classes = stac_classes(nodata_value)
-    for name, asset in item.assets.items():
-        if name.startswith("probability_"):
-            asset.title = f"Probability of {classes_flipped[int(name.removeprefix('probability_'))]} (%)"
 
 
 DEFAULT_MODEL_PATH = (
@@ -543,7 +540,7 @@ def run_classify_task(
 
     configure_s3_access_profile()  # Access must be configured here for Dask.
 
-    # TODO: Could this block be a function because it will be done in cli_collection.py?
+    # TODO: Could this block be a function because it will be done in cli_stac_collection.py?
     _is_source_coop = is_bucket_source_coop(output_bucket)
     public_url = get_public_url_base(output_bucket)
     if _is_source_coop:
@@ -632,6 +629,7 @@ def run_classify_task(
                 logger=logger,
                 writer=writer,
                 stac_creator=stac_creator,
+                collection=source_coop_collection(sensor, LULC_DATASET_ID) if _is_source_coop else None,
             ).run()
             logger.info(
                 f"Completed processing. Wrote {len(paths)} files to {itempath.stac_path(tile_id_tuple, absolute=True)}"

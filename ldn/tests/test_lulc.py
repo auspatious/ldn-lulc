@@ -191,7 +191,7 @@ class TestDoPredictionFeatureCheck:
 
 
 def test_add_lulc_stac_metadata():
-    """Model link, classification classes and asset titles are added, with nodata using the output nodata value."""
+    """Model link and classification classes are added, with nodata using the output nodata value."""
     item = Item(id="t", geometry=None, bbox=None, datetime=datetime(2020, 1, 1), properties={})
     for name in ["classification", "probability_1", "probability_5"]:
         item.add_asset(name, Asset(href=f"{name}.tif"))
@@ -200,8 +200,6 @@ def test_add_lulc_stac_metadata():
 
     model_link = item.get_single_link("related")
     assert (model_link.href, model_link.title) == (model_path, "LULC classification model 0-2-0")
-    assert item.assets["probability_1"].title == "Probability of Tree cover (%)"
-    assert item.assets["probability_5"].title == "Probability of Built-up (%)"
     assert ClassificationExtension.get_schema_uri() in item.stac_extensions
     classes = {c.name: c for c in ClassificationExtension.ext(item.assets["classification"]).classes}
     assert len(classes) == 8
