@@ -4,6 +4,7 @@ import logging
 from typing import Annotated, Literal
 
 import typer
+from dep_tools.stac_utils import PROCESSING_SCHEMA
 from pystac import (
     Collection,
     Extent,
@@ -20,7 +21,7 @@ from shapely import box, unary_union
 
 from ldn.aws import s3_client
 from ldn.lulc import model_item_id
-from ldn.raster import ASSET_TITLES, PROCESSING_EXTENSION, stac_providers, visualisation_link
+from ldn.raster import ASSET_TITLES, stac_providers, visualisation_link
 from ldn.typology import stac_classes
 from ldn.utils import (
     GEOMAD_VERSION,
@@ -80,7 +81,7 @@ def _run_create_collection(
         extent=extent,
         license="CC-BY-4.0",
         keywords=["Landsat", *keywords],
-        stac_extensions=[PROCESSING_EXTENSION, *extensions],
+        stac_extensions=[PROCESSING_SCHEMA, *extensions],
         providers=stac_providers(dataset, source_coop),
         summaries=Summaries({"gsd": [30], "platform": ["landsat-5", "landsat-7", "landsat-8", "landsat-9"]}),
     )

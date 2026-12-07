@@ -1,6 +1,7 @@
 import re
 from importlib.resources import files
 
+import numpy as np
 import yaml
 from pystac.extensions.classification import Classification
 
@@ -36,3 +37,13 @@ def stac_classes(nodata_value: int) -> list[Classification]:
         )
         for name, c in lvl1.items()
     ]
+
+
+def rgba_lookup(nodata_value: int) -> np.ndarray:
+    """RGBA of each level 1 class value (row), to colour a classification. Nodata and unknown values are transparent."""
+    lookup = np.zeros((256, 4), dtype="uint8")
+    for name, c in lvl1.items():
+        if name != "no_data":
+            lookup[c["value"]] = [*(int(n) for n in re.findall(r"\d+", c["color"])), 255]
+    lookup[nodata_value] = 0
+    return lookup

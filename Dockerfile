@@ -27,4 +27,8 @@ CMD ["uv", "run", "pytest", "ldn/tests/", "-v"]
 
 # ---- final stage = base, i.e. production image with no dev deps ----
 FROM base AS final
+# dep-tools records these in each STAC item's processing:software and processing:version.
+ARG IMAGE_TAG
+ARG COMMIT
+ENV IMAGE_TAG=$IMAGE_TAG COMMIT=$COMMIT IMAGE_REPO=https://github.com/auspatious/ldn-lulc/tree/$COMMIT/
 RUN ldn --help

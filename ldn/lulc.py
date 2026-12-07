@@ -17,6 +17,7 @@ from dep_tools.loaders import OdcLoader
 from dep_tools.namers import GenericItemPath
 from dep_tools.processors import Processor
 from dep_tools.searchers import Searcher
+from dep_tools.stac_utils import set_stac_properties
 from joblib import load as joblib_load
 from odc.geo.geobox import GeoBox
 from pystac import Asset, Item, ItemCollection, Link, MediaType
@@ -35,7 +36,7 @@ from ldn.raster import (
     make_features,
     stac_providers,
 )
-from ldn.typology import stac_classes
+from ldn.typology import rgba_lookup, stac_classes
 from ldn.utils import (
     GEOMAD_DATASET_ID,
     GEOMAD_VERSION,
@@ -351,10 +352,12 @@ class LulcProcessor(Processor):
         output["gap_filled"].odc.nodata = GAP_FILLED_NODATA
         output["gap_filled"].attrs["_FillValue"] = GAP_FILLED_NODATA
 
-        return _set_stac_properties(output, year=self._year)
+        return set_stac_properties(
+            input_data, output, period=self._year, nominal_datetime=f"{self._year}-06-30T00:00:00Z"
+        )
 
     def used_items(self, items: ItemCollection) -> list[Item]:
-        """The input items from the years the processed data came from, for the STAC item's derived_from links.
+        """The input items from the years the processed data came from, for the STAC item's source-items asset.
 
         Args:
             items: Items searched for the tile, its neighbours and the gap fill years.
@@ -398,17 +401,6 @@ def _load_joblib_model(model_path: str):
         raise LdnError(f"Failed to load model from {model_path}") from e
 
 
-def _set_stac_properties(ds: xr.Dataset, year: str) -> xr.Dataset:
-    """Set STAC temporal properties on the output LULC dataset."""
-
-    ds.attrs["stac_properties"] = {
-        "datetime": f"{year}-06-30T00:00:00Z",
-        "created": dt.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-    }
-
-    return ds
-
-
 def _add_lulc_stac_metadata(item: Item, model_path: str, nodata_value: int) -> None:
     """Link the model's STAC item and describe the classification classes of a LULC STAC item, in place.
 
@@ -432,6 +424,12 @@ def _add_lulc_stac_metadata(item: Item, model_path: str, nodata_value: int) -> N
     else:
         logger.warning(f"Not linking the model from the STAC item, because {model_path} has no public STAC item.")
     ClassificationExtension.ext(item.assets["classification"], add_if_missing=True).classes = stac_classes(nodata_value)
+
+
+def lulc_thumbnail(data: xr.Dataset) -> xr.DataArray:
+    """The classification in its class colours, for its STAC item's thumbnail. Transparent where there's no data."""
+    rgba = rgba_lookup(LULC_NODATA)[data["classification"].values]
+    return xr.DataArray(np.moveaxis(rgba, -1, 0), dims=("band", "y", "x"))
 
 
 MODEL_NAME = "lulc_random_forest_model"
@@ -685,24 +683,13 @@ def run_classify_task(
                 loader=loader,
                 processor=processor,
                 providers=stac_providers(LULC_DATASET_ID, _is_source_coop),
-                processing_software=[
-                    "ldn",
-                    "dep-tools",
-                    "odc-stac",
-                    "odc-geo",
-                    "rasterio",  # TODO: Remove this now?
-                    "gdal",
-                    "numpy",
-                    "scipy",
-                    "xarray",
-                    "scikit-learn",
-                ],
                 update_item=partial(_add_lulc_stac_metadata, model_path=model_path, nodata_value=nodata_value),
                 used_items=processor.used_items,
                 logger=logger,
                 writer=writer,
                 stac_creator=stac_creator,
                 collection=source_coop_collection(sensor, LULC_DATASET_ID) if _is_source_coop else None,
+                thumbnail=lulc_thumbnail,
             ).run()
             logger.info(
                 f"Completed processing. Wrote {len(paths)} files to {itempath.stac_path(tile_id_tuple, absolute=True)}"

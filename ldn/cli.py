@@ -156,7 +156,7 @@ def _find_existing_tasks(
             sensor=SENSOR,
             dataset_id=dataset_id,
             version=version,
-            time=task["year"],
+            time=str(task["year"]),
             full_path_prefix=full_path_prefix,
         )
         stac_key = itempath.stac_path(tile_id_tuple, absolute=False)

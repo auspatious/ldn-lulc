@@ -1,7 +1,7 @@
 import numpy as np
 import xarray as xr
 
-from ldn.geomad import LANDSAT_BANDS, GeoMADProcessor, _set_stac_properties
+from ldn.geomad import LANDSAT_BANDS, GeoMADProcessor, geomad_thumbnail
 
 EXPECTED_BANDS = [
     "nir08",
@@ -60,42 +60,20 @@ def test_geomad_processor_output_has_expected_bands_nodata_and_dtype() -> None:
     assert result["count"].dtype == np.uint16
     assert np.isnan(result["emad"].attrs["nodata"])
     assert result["emad"].dtype == np.float32
-
-
-# Occurs for years >2012, where only 1 year of data is used.
-def test_set_stac_properties_datetime_same_year() -> None:
-    input_xr = xr.Dataset(coords={"time": np.array(["2020-03-01", "2020-11-15"], dtype="datetime64[ns]")})
-    output_xr = xr.Dataset()
-
-    result = _set_stac_properties(input_xr, output_xr, "2020")
     props = result.attrs["stac_properties"]
-
-    assert props["start_datetime"] == "2020-01-01T00:00:00Z"
-    assert props["datetime"] == "2020-06-30T00:00:00Z"
-    assert props["end_datetime"] == "2020-12-31T23:59:59Z"
-
-
-# Occurs for years <=2012, where a 1-year buffer is used (so 3-year span).
-def test_set_stac_properties_datetime_three_year_span() -> None:
-    input_xr = xr.Dataset(coords={"time": np.array(["1999-02-10", "2001-10-20"], dtype="datetime64[ns]")})
-    output_xr = xr.Dataset()
-
-    result = _set_stac_properties(input_xr, output_xr, "2000")
-    props = result.attrs["stac_properties"]
-
-    assert props["start_datetime"] == "1999-01-01T00:00:00Z"
-    assert props["datetime"] == "2000-06-30T00:00:00Z"
-    assert props["end_datetime"] == "2001-12-31T23:59:59Z"
+    assert (props["start_datetime"], props["datetime"], props["end_datetime"]) == (
+        "2020-01-01T00:00:00Z",
+        "2020-06-30T00:00:00Z",
+        "2020-12-31T23:59:59Z",
+    )
 
 
-# This could happen if a 3-year span only finds data in 2 years. Uncommon. The passed year is used, not inferred.
-def test_set_stac_properties_datetime_uses_passed_year_when_years_differ() -> None:
-    input_xr = xr.Dataset(coords={"time": np.array(["2020-03-01", "2021-11-15"], dtype="datetime64[ns]")})
-    output_xr = xr.Dataset()
+def test_geomad_thumbnail():
+    """RGBA, stretched from 7,500 to 12,000, and transparent where a band has no data."""
+    pixels = {"red": [[7_500, 12_000, 0]], "green": [[7_500, 12_000, 9_000]], "blue": [[7_500, 12_000, 9_000]]}
+    data = xr.Dataset({band: (("y", "x"), np.array(values, dtype="uint16")) for band, values in pixels.items()})
 
-    result = _set_stac_properties(input_xr, output_xr, "2021")
-    props = result.attrs["stac_properties"]
+    rgba = geomad_thumbnail(data)
 
-    assert props["start_datetime"] == "2020-01-01T00:00:00Z"
-    assert props["datetime"] == "2021-06-30T00:00:00Z"
-    assert props["end_datetime"] == "2021-12-31T23:59:59Z"
+    assert rgba.dtype == "uint8"
+    assert rgba.isel(y=0).values.T.tolist() == [[0, 0, 0, 255], [255, 255, 255, 255], [0, 85, 85, 0]]

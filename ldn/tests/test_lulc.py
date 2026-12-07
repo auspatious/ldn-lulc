@@ -21,6 +21,7 @@ from ldn.lulc import (
     _add_lulc_stac_metadata,
     do_prediction,
     gap_fill,
+    lulc_thumbnail,
     model_stac_item,
     source_years,
 )
@@ -228,9 +229,9 @@ def test_probability_bands_are_named_by_class_value():
     assert list(probabilities) == ["probability_1", "probability_3"]
 
 
-def test_lulc_processor_stac_datetime_and_used_items():
-    """The item's datetime is 06-30 of the classified year. The used items are from that year and the years gap filled
-    from, not every year searched.
+def test_lulc_processor_stac_dates_and_used_items():
+    """The classified year is the item's period: start and end are the whole year, with datetime at 06-30. The used
+    items are from that year and the years gap filled from, not every year searched.
 
     The processor runs for real on a tiny GeoMAD tile with a small fitted model. Only the DEM download is stubbed.
     """
@@ -259,7 +260,11 @@ def test_lulc_processor_stac_datetime_and_used_items():
     with patch("ldn.raster._load_dem_terrain", flat_dem):
         props = processor.process(geomad).attrs["stac_properties"]
 
-    assert props["datetime"] == "2020-06-30T00:00:00Z"
+    assert (props["start_datetime"], props["datetime"], props["end_datetime"]) == (
+        "2020-01-01T00:00:00Z",
+        "2020-06-30T00:00:00Z",
+        "2020-12-31T23:59:59Z",
+    )
     items = [Item(f"item_{year}", None, None, datetime(year, 6, 30), {}) for year in (2019, 2020, 2021)]
     assert [item.id for item in processor.used_items(items)] == ["item_2019", "item_2020"]
 
@@ -287,3 +292,12 @@ def test_model_stac_item():
     # NumPy numbers are converted, so the item can be written as JSON.
     assert json.loads(json.dumps(item.to_dict()))["properties"]["training_samples_per_class"] == {"Tree cover": 2}
     item.validate()
+
+
+def test_lulc_thumbnail():
+    """Each class in its colour from the typology, and nodata transparent."""
+    data = xr.Dataset({"classification": (("y", "x"), np.array([[1, 6, 255]], dtype="uint8"))})
+
+    rgba = lulc_thumbnail(data)
+
+    assert rgba.isel(y=0).values.T.tolist() == [[0, 100, 0, 255], [0, 100, 200, 255], [0, 0, 0, 0]]
