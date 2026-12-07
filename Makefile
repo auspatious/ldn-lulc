@@ -93,7 +93,7 @@ index-geomad-test-dep-staging:
 
 # TODO: Collections in this repo are just for Source.Coop. DEP collections are controlled by dep-stac.
 # collection-geomad-test-dep-staging:
-# 	ldn collection create-collection \
+# 	ldn stac create-collection \
 # 	--dataset geomad \
 # 	--geomad-version 0-3-1-test \
 # 	--url-root="https://stac.staging.digitalearthpacific.io" \
@@ -215,7 +215,7 @@ index-lulc-test-dep-staging-ci:
 
 
 collection-lulc:
-	ldn collection create-collection \
+	ldn stac create-collection \
 	--dataset lulc \
 	--lulc-version 0-2-2-test \
 	--no-single-region \

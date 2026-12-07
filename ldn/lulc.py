@@ -502,7 +502,7 @@ def run_classify_task(
 
     configure_s3_access_profile()  # Access must be configured here for Dask.
 
-    # TODO: Could this block be a function because it will be done in cli_stac_collection.py?
+    # TODO: Could this block be a function because it will be done in cli_stac.py?
     _is_source_coop = is_bucket_source_coop(output_bucket)
     public_url = get_public_url_base(output_bucket)
     if _is_source_coop:

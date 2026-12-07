@@ -21,7 +21,7 @@ TILE_ARGS = ["--tile-id", "066_022", "--year", "2020", "--region", "pacific"]
     [
         (["print-tasks", "--years", "2020"], "--bucket"),
         (["index-to-stac-geoparquet", "--dataset", "geomad", "--no-single-region"], "--bucket"),
-        (["collection", "create-collection", "--dataset", "geomad", "--no-single-region"], "--bucket"),
+        (["stac", "create-collection", "--dataset", "geomad", "--no-single-region"], "--bucket"),
         (["geomad", "run", *TILE_ARGS, "--version", "test"], "--bucket"),
         (["lulc", "run", *TILE_ARGS, "--no-single-region-geomad", "--output-bucket", "b"], "--geomad-bucket"),
         (["lulc", "run", *TILE_ARGS, "--no-single-region-geomad", "--geomad-bucket", "b"], "--output-bucket"),

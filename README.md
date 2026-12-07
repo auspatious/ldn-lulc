@@ -522,7 +522,7 @@ make e2e-source-coop
 make e2e-source-coop-clean
 ```
 
-Don't run `collection create` with a throwaway version: its key has no version, so it would overwrite the live
+Don't run `stac create-collection` with a throwaway version: its key has no version, so it would overwrite the live
 collection.
 
 **5. Run the CLI tool**

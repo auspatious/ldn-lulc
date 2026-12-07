@@ -12,7 +12,7 @@ from dep_tools.stac_geoparquet import PARQUET_MEDIA_TYPE, read_stac_items, write
 from ldn import get_version
 from ldn.cli_geomad import geomad_app
 from ldn.cli_grid import cli_grid_app
-from ldn.cli_stac_collection import collection_app
+from ldn.cli_stac import stac_app
 from ldn.grids import get_grid_tiles
 from ldn.lulc import run_classify_task
 from ldn.pipeline import PrefixedS3ItemPath
@@ -57,7 +57,7 @@ classify_app.command("run")(run_classify_task)
 app.add_typer(classify_app, name="lulc", help="Commands for LULC classification.")
 app.add_typer(cli_training_app, name="training", help="Commands for generating training data.")
 app.add_typer(geomad_app, name="geomad", help="Commands for working with GeoMAD.")
-app.add_typer(collection_app, name="collection", help="Commands for working with STAC Collections and indexes.")
+app.add_typer(stac_app, name="stac", help="Commands for working with STAC collections.")
 
 
 # Work for version and --version

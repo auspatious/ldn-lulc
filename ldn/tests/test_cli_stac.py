@@ -4,7 +4,7 @@ from datetime import datetime
 from obstore.store import LocalStore
 from pystac import Item, ItemCollection
 
-from ldn.cli_stac_collection import create_collection
+from ldn.cli_stac import create_collection
 from ldn.utils import source_coop_collection
 
 
@@ -12,8 +12,8 @@ def test_source_coop_collection_key_and_links(tmp_path, monkeypatch):
     """Source.Coop's collection is a static file in its product folder, which its self link and items point to. It
     links to the version's STAC-Geoparquet index and the model's STAC item."""
     item = Item("dep_ls_lulc_066_021_2020", None, [0, 0, 1, 1], datetime(2020, 6, 30), {})
-    monkeypatch.setattr("ldn.cli_stac_collection.load_stac_geoparquet_features", lambda b, k: ItemCollection([item]))
-    monkeypatch.setattr("ldn.cli_stac_collection.s3_store", lambda *_, **__: LocalStore(tmp_path))
+    monkeypatch.setattr("ldn.cli_stac.load_stac_geoparquet_features", lambda b, k: ItemCollection([item]))
+    monkeypatch.setattr("ldn.cli_stac.s3_store", lambda *_, **__: LocalStore(tmp_path))
 
     create_collection(
         dataset="lulc",

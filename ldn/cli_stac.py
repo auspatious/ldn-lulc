@@ -30,11 +30,11 @@ from ldn.utils import (
     version_for_dataset,
 )
 
-collection_app = typer.Typer()
+stac_app = typer.Typer()
 logger = logging.getLogger(__name__)
 
 
-@collection_app.command()
+@stac_app.command()
 def create_collection(
     dataset: Annotated[Literal["geomad", "lulc"], typer.Option(help="Dataset name, e.g. 'geomad' or 'lulc'.")],
     single_region: Annotated[

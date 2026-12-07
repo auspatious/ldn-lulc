@@ -105,6 +105,7 @@ spec:
     #         cpu: 1
     #     command: [ldn]
     #     args:
+    #       - stac
     #       - create-collection
     #       - --dataset
     #       - "{{ workflow.parameters.dataset }}"
