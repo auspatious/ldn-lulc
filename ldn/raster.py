@@ -34,6 +34,7 @@ from ldn.utils import (
     WGS84,
     LdnError,
     get_public_url_base,
+    is_bucket_source_coop,
     source_coop_prefix,
 )
 
@@ -562,6 +563,7 @@ def build_pipeline_components(
         collection_url_root=collection_url_root,
         itempath=itempath,
         with_raster=True,
+        providers=[provider.to_dict() for provider in stac_providers(dataset_id, is_bucket_source_coop(bucket))],
     )
     writer = AwsDsCogWriter(itempath, write_multithreaded=True)
 
@@ -674,7 +676,6 @@ class AwsStacTask(AreaTask):
         searcher: Searcher,
         loader: StacLoader,
         processor: Processor,
-        providers: list[Provider],
         writer: AwsDsCogWriter,
         stac_creator: StacCreator,
         update_item: Callable[[Item], None] | None = None,
@@ -686,7 +687,6 @@ class AwsStacTask(AreaTask):
         super().__init__(id, area, loader, processor, writer, logger)
         self.id = id
         self.searcher = searcher
-        self.providers = providers
         self.update_item = update_item
         self.collection = collection
         self.thumbnail = thumbnail
@@ -720,7 +720,6 @@ class AwsStacTask(AreaTask):
         )
         if self.thumbnail is not None:
             stac_item.add_asset("thumbnail", write_thumbnail(self.thumbnail(output_data), self.itempath, self.id))
-        stac_item.common_metadata.providers = self.providers
         _set_asset_titles(stac_item)
         if self.collection is not None:
             _set_collection(stac_item, *self.collection)

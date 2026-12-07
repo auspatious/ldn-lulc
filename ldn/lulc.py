@@ -34,7 +34,6 @@ from ldn.raster import (
     build_pipeline_components,
     crop_to_geobox,
     make_features,
-    stac_providers,
 )
 from ldn.typology import rgba_lookup, stac_classes
 from ldn.utils import (
@@ -681,7 +680,6 @@ def run_classify_task(
                 searcher=searcher,
                 loader=loader,
                 processor=processor,
-                providers=stac_providers(LULC_DATASET_ID, _is_source_coop),
                 update_item=partial(_add_lulc_stac_metadata, model_path=model_path, nodata_value=nodata_value),
                 used_items=processor.used_items,
                 logger=logger,
