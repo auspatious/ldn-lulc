@@ -36,9 +36,7 @@ spec:
       - name: image-tag
         value: "0.3.0"
       - name: split
-        # "test" for TEST_TILES, or "train" for TRAINING_TILES. Test data is written as TEST_DATA_VERSION in the
-        # image (ldn/utils.py), so a new test data version needs a new image.
-        value: "test"
+        value: "train" # "train" or "test"
       - name: years
         # 2020 (ANCHOR_YEAR) runs first for every tile, then the other years, which use its agreement as a vote.
         value: "2020,2021"
