@@ -10,9 +10,9 @@ from rustac import write_sync
 
 from ldn import get_version
 from ldn.aws import get_credential_provider, s3_client
-from ldn.cli_collection import collection_app
 from ldn.cli_geomad import geomad_app
 from ldn.cli_grid import cli_grid_app
+from ldn.cli_stac_collection import collection_app
 from ldn.grids import get_grid_tiles
 from ldn.lulc import run_classify_task
 from ldn.raster import PrefixedS3ItemPath

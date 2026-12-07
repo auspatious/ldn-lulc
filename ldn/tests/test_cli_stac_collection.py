@@ -3,7 +3,7 @@ from datetime import datetime
 import pytest
 from pystac import Asset, Extent, Item, SpatialExtent, TemporalExtent
 
-from ldn.cli_collection import _run_create_collection
+from ldn.cli_stac_collection import _run_create_collection
 from ldn.lulc import _add_lulc_stac_metadata
 from ldn.utils import LULC_NODATA
 
