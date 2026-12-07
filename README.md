@@ -37,6 +37,8 @@ Each item records its provenance, so it describes itself without a collection:
   tag), `processing:datetime` (UTC) and a `processing-software` link to the code. They come from the `IMAGE_TAG`,
   `COMMIT` and `IMAGE_REPO` environment variables set in the Docker image. GeoMAD and LULC runs raise without them, so
   set them locally in `.env` (copy `.env.example`), which the Makefile exports.
+- `dep:tile_id`, and `dep:run_id`: the Argo workflow name, from the `PROCESSING_RUN_ID` environment variable the
+  GeoMAD and LULC workflow templates set. Local runs don't have a run ID.
 - Providers: Digital Earth Pacific (processor, and host when the data is not on Source Cooperative), Source Cooperative
   (host), Auspatious (processor, with `processing:facility`, level and lineage), USGS and NASA.
 - A `source-items` asset: a stac-geoparquet file next to the item, written by dep-tools, with every input item that
@@ -566,9 +568,14 @@ uv run pre-commit run --all-files
 Build the image locally with [Buildx](https://docs.docker.com/buildx/working-with-buildx/):
 
 ```bash
-docker buildx build . --tag ldn-lulc:dev
+docker buildx build . --tag ldn-lulc:dev \
+  --build-arg IMAGE_TAG=ldn-lulc:dev \
+  --build-arg COMMIT=$(git rev-parse HEAD)
 docker run --rm ldn-lulc:dev ldn --help
 ```
+
+The `IMAGE_TAG` and `COMMIT` build arguments become the image's provenance environment variables (see
+[STAC metadata](#stac-metadata)). CI sets them. Without them, GeoMAD and LULC runs in the image raise.
 
 ### Running on an EC2 VM
 
