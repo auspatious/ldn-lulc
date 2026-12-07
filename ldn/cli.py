@@ -9,12 +9,12 @@ from dep_tools.aws import s3_store
 
 from ldn import get_version
 from ldn.cli_geomad import geomad_app
-from ldn.cli_grid import cli_grid_app
+from ldn.cli_grid import grid_app
 from ldn.cli_stac import stac_app
 from ldn.grids import get_grid_tiles
-from ldn.lulc import run_classify_task
+from ldn.cli_lulc import lulc_app
 from ldn.pipeline import PrefixedS3ItemPath
-from ldn.training_data import cli_training_app
+from ldn.cli_training import training_app
 from ldn.utils import (
     BUCKET_REGION,
     GEOMAD_VERSION,
@@ -45,11 +45,9 @@ logging.basicConfig(
 logging.getLogger("ldn").setLevel(logging.INFO)  # Our logging level.
 
 # Add the subcommands
-app.add_typer(cli_grid_app, name="grid", help="Commands for working with the ODC Geo Grid.")
-classify_app = typer.Typer()
-classify_app.command("run")(run_classify_task)
-app.add_typer(classify_app, name="lulc", help="Commands for LULC classification.")
-app.add_typer(cli_training_app, name="training", help="Commands for generating training data.")
+app.add_typer(grid_app, name="grid", help="Commands for working with the ODC Geo Grid.")
+app.add_typer(lulc_app, name="lulc", help="Commands for LULC classification.")
+app.add_typer(training_app, name="training", help="Commands for generating training data.")
 app.add_typer(geomad_app, name="geomad", help="Commands for working with GeoMAD.")
 app.add_typer(stac_app, name="stac", help="Commands for making STAC collections and STAC-Geoparquet indexes.")
 

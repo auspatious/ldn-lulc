@@ -1,14 +1,36 @@
+import logging
 from collections.abc import Iterable
+from typing import Literal
 
 import numpy as np
 from datacube_compute import geomedian_with_mads
+from dep_tools.loaders import OdcLoader
 from dep_tools.processors import Processor
+from dep_tools.searchers import PystacSearcher
 from dep_tools.stac_utils import set_stac_properties
 from odc.algo import mask_cleanup
 from xarray import DataArray, Dataset
 
-from ldn.pipeline import SkipTask
-from ldn.utils import LANDSAT_OFFSET, LANDSAT_SCALE, REFLECTANCE_BANDS
+from ldn.aws import configure_s3_access_profile
+from ldn.grids import get_gridspec
+from ldn.pipeline import AwsStacTask, SkipTask, build_pipeline_components, run_task, task_geobox
+from ldn.stac import geomad_thumbnail
+from ldn.utils import (
+    GEOMAD_DATASET_ID,
+    GEOMAD_VERSION,
+    LANDSAT_OFFSET,
+    LANDSAT_SCALE,
+    LS7_YEAR_THRESHOLD,
+    REFLECTANCE_BANDS,
+    SOURCE_COOP_PREFIX_GEOMAD,
+    is_bucket_source_coop,
+    owner_for_region,
+    parse_tile_id,
+    product_url,
+    source_coop_collection,
+)
+
+logger = logging.getLogger(__name__)
 
 USGS_CATALOG = "https://earth-search.aws.element84.com/v1"
 USGS_COLLECTION = "landsat-c2-l2"
@@ -300,3 +322,207 @@ class GeoMADProcessor(Processor):
             window=f"{int(years.min())}/{int(years.max())}",
             nominal_datetime=f"{self.year}-06-30T00:00:00Z",
         )
+
+
+def count_scenes(
+    tile_id_tuple: tuple[int, int], region: Literal["pacific", "non-pacific"], year: str, include_t2: bool
+) -> int:
+    """Count the days with tier 1 (or tier 1 and 2) Landsat scenes for a tile and year.
+
+    Args:
+        tile_id_tuple: The tile's (x, y) index in the grid.
+        region: The tile's grid region.
+        year: The year to count.
+        include_t2: Count tier 2 scenes too.
+
+    Returns:
+        The number of days with scenes.
+    """
+    grid = get_gridspec(region=region)
+    geobox = grid.tile_geobox(tile_id_tuple)
+
+    query = {} if include_t2 else {"landsat:collection_category": {"in": ["T1"]}}
+
+    searcher = PystacSearcher(
+        catalog=USGS_CATALOG,
+        collections=[USGS_COLLECTION],
+        datetime=year,
+        query=query,
+        raise_empty_collection_error=False,  # Don't raise an error if no scenes found, just return count of 0
+    )
+
+    items = searcher.search(geobox)
+
+    dates = {item.datetime.date() for item in items}
+    count = len(dates)
+
+    log_t2 = "(T1 and T2)" if include_t2 else "(T1 only)"
+    logger.info(f"Found {count} {log_t2} scenes for this tile/year (grouped by day)")
+
+    return count
+
+
+def run_geomad_task(
+    tile_id: str,
+    year: str,
+    version: str,
+    region: Literal["pacific", "non-pacific"],
+    bucket: str,
+    product_owner: str | None,
+    overwrite: bool,
+    decimated: bool,
+    integration_test: bool,
+    mask_shadow: bool,
+    ls7_buffer_years: int,
+    memory_limit: str,
+    n_workers: int,
+    threads_per_worker: int,
+    xy_chunk_size: int,
+    geomad_threads: int,
+    collection_url_root: str | None,
+    sensor: str,
+) -> None:
+    """Run GeoMAD processing on a single tile for a year.
+
+    Searches USGS STAC for Landsat scenes covering the given tile and year,
+    applies cloud masking, computes the geometric median and median absolute
+    deviations (GeoMAD), and writes COG outputs to S3.
+
+    For years in the Landsat 7 era (<={LS7_YEAR_THRESHOLD}), a buffered temporal window
+    controlled by --ls7-buffer-years is used to gather enough clear
+    observations. Pacific tiles may additionally include Tier 2 data.
+    """
+
+    logger.info(
+        f"tile={tile_id} year={year} version={version} region={region} bucket={bucket} overwrite={overwrite} "
+        f"decimated={decimated} mask_shadow={mask_shadow} geomad_threads={geomad_threads}",
+    )
+    logger.info(
+        f"Dask config: n_workers={n_workers}, threads_per_worker={threads_per_worker}, "
+        f"memory_limit={memory_limit}, xy_chunk_size={xy_chunk_size}"
+    )
+
+    if version != GEOMAD_VERSION:
+        logger.info(f"Overriding the latest GeoMAD version ({GEOMAD_VERSION}) with the specified version ({version}).")
+
+    tile_id_tuple = parse_tile_id(tile_id)
+
+    year_int = int(year)
+    search_year = year
+    search_kwargs: dict = {"query": {"landsat:collection_category": {"in": ["T1"]}}}
+
+    min_scenes_threshold = 20
+
+    scene_count_without_t2 = count_scenes(tile_id_tuple=tile_id_tuple, year=year, region=region, include_t2=False)
+    logger.info(f"Scene count (tier 1) for tile/year: {scene_count_without_t2}")
+
+    if scene_count_without_t2 >= min_scenes_threshold:
+        logger.info(f"Scene count ({scene_count_without_t2}) is sufficient with T1 only.")
+        # search_kwargs already set to T1 only, search_year already set to year
+
+    else:
+        logger.info(f"Scene count ({scene_count_without_t2}) is below {min_scenes_threshold}, trying with T2 too.")
+        scene_count_with_t2 = count_scenes(tile_id_tuple=tile_id_tuple, year=year, region=region, include_t2=True)
+
+        if scene_count_with_t2 >= min_scenes_threshold:
+            logger.info(f"Scene count with T2 ({scene_count_with_t2}) is sufficient, using T1 and T2.")
+            search_kwargs = {}  # Include T2
+
+        else:
+            logger.info(
+                f"Scene count with T2 ({scene_count_with_t2}) is still below {min_scenes_threshold}. "
+                f"Adding LS7 buffered temporal search as well as T1 and T2 data."
+            )
+            search_kwargs = {}  # Include T2
+
+            if year_int <= LS7_YEAR_THRESHOLD:
+                year_start = year_int - ls7_buffer_years
+                year_end = year_int + ls7_buffer_years
+                search_year = f"{year_start}/{year_end}"
+                logger.info(f"Using {ls7_buffer_years}-year buffered temporal search for LS7 era: {search_year}")
+            else:
+                logger.info("Not in LS7 era so not using buffered temporal search.")
+
+    geobox = task_geobox(region, tile_id_tuple, decimated, integration_test)
+    # GeoMAD output is always written under an owner prefix (e.g. 'dep_ls_geomad').
+    owner = owner_for_region(region, product_owner)
+
+    if integration_test:
+        search_kwargs["max_items"] = 4  # Only need 3 but these get merged on solar day.
+        n_workers, threads_per_worker, memory_limit = 1, 1, "1GB"
+
+    configure_s3_access_profile()  # Access must be configured here for Dask.
+
+    _is_source_coop = is_bucket_source_coop(bucket)
+    collection_url_root = collection_url_root or f"{product_url(bucket, GEOMAD_DATASET_ID)}/collections"
+
+    components = build_pipeline_components(
+        tile_id_tuple,
+        year,
+        version,
+        bucket,
+        owner,
+        GEOMAD_DATASET_ID,
+        SOURCE_COOP_PREFIX_GEOMAD if _is_source_coop else None,
+        overwrite,
+        collection_url_root=collection_url_root,
+        sensor=sensor,
+    )
+    if components is None:
+        return  # Skip due to no overwrite.
+    itempath, stac_creator, writer = components
+
+    # Searcher finds STAC Items
+    searcher = PystacSearcher(
+        catalog=USGS_CATALOG,
+        collections=[USGS_COLLECTION],
+        datetime=search_year,
+        **search_kwargs,
+    )
+
+    # Loader loads the data from STAC Items.
+    loader = OdcLoader(
+        bands=LANDSAT_BANDS,
+        chunks={"x": xy_chunk_size, "y": xy_chunk_size, "time": 1},
+        groupby="solar_day",
+        fuse_func={
+            # This makes the qa_pixel data temporally merge correctly (grouped by solar day).
+            "qa_pixel": "ldn.geomad.fuse_qa_pixel",
+        },
+        fail_on_error=False,  # We don't control the Landsat data so it may have issues. We load what we can.
+    )
+
+    processor = GeoMADProcessor(
+        year=year,
+        geomad_options={
+            "work_chunks": (100, 100),
+            "num_threads": geomad_threads,
+            "maxiters": 100,
+            "scale": LANDSAT_SCALE,
+            "offset": LANDSAT_OFFSET,
+            "is_float": False,
+        },
+        min_timesteps=3,
+        drop_vars=["qa_pixel", "qa_radsat"],
+        mask_clouds_kwargs={
+            # Opening(3) removes isolated 1-3 pixel false cloud flags. These should not be dilated.
+            # Dilation(3) grows remaining cloud masks by 3 pixels to catch haze/edges
+            "filters": [("opening", 3), ("dilation", 5), ("erosion", 2)],
+            "mask_shadow": mask_shadow,
+        },
+    )
+
+    task = AwsStacTask(
+        itempath=itempath,
+        id=tile_id_tuple,
+        area=geobox,
+        searcher=searcher,
+        loader=loader,
+        processor=processor,
+        logger=logger,
+        writer=writer,
+        stac_creator=stac_creator,
+        collection=source_coop_collection(sensor, GEOMAD_DATASET_ID) if _is_source_coop else None,
+        thumbnail=geomad_thumbnail,
+    )
+    run_task(task, n_workers, threads_per_worker, memory_limit)

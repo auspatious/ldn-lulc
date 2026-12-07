@@ -14,7 +14,6 @@ import numpy as np
 import obstore
 import pandas as pd
 import shapely
-import typer
 import xarray as xr
 from antimeridian import fix_multi_polygon, fix_polygon
 from dep_tools.aws import object_exists, s3_store
@@ -37,7 +36,6 @@ from ldn.utils import (
     GEOMAD_VERSION,
     LULC_DATASET_ID,
     LULC_NODATA,
-    SENSOR,
     TEST_DATA_VERSION,
     TRAINING_DATA_VERSION,
     WGS84,
@@ -53,7 +51,6 @@ from ldn.utils import (
 
 logger = logging.getLogger(__name__)
 
-cli_training_app = typer.Typer()
 
 PC_CLIENT = None
 
@@ -665,45 +662,25 @@ def make_training_data(
     _upload_dataframe_csv_to_s3(samples, output_bucket, output_key)
 
 
-@cli_training_app.command()
-def generate_training_data(
-    tile_id: str = typer.Option(..., help="Grid tile identifier (e.g. 058_043)"),
-    year: str = typer.Option(..., help="Year (e.g. 2020)"),
-    region: Literal["pacific", "non-pacific"] = typer.Option(..., help="Region: pacific or non-pacific"),
-    training_data_version: str = typer.Option(
-        TRAINING_DATA_VERSION, help=f"Version (default: {TRAINING_DATA_VERSION})"
-    ),
-    geomad_version: str = typer.Option(GEOMAD_VERSION, help=f"Geomad version (default: {GEOMAD_VERSION})"),
-    geomad_bucket: str = typer.Option(..., help="S3 bucket for GeoMAD data."),
-    output_bucket: str = typer.Option(..., help="S3 bucket for output data."),
-    # TODO: Refactor so country data doesn't need to be passed. Not sure how.
-    country_name: str = typer.Option(..., help="Country name (e.g. Fiji)"),
-    country_code: str = typer.Option(..., help="Country ISO3 code (e.g. FJI)"),
-    n: int = typer.Option(
-        2100, help="Sample points shared between classes by area, before CLASS_SAMPLE_N_RANGE clips each class"
-    ),
-    overwrite: bool = typer.Option(False, help="Whether to overwrite existing data in S3"),
-    product_owner_geomad: str | None = typer.Option(
-        None, help="Override the region's default owner prefix (e.g. 'dep') for the GeoMAD data"
-    ),
-    product_owner_output: str | None = typer.Option(
-        None, help="Override the region's default owner prefix (e.g. 'dep') for the output data"
-    ),
-    single_region_geomad: bool = typer.Option(
-        ...,
-        help="Whether to use the single region prefix (e.g. 'dep_ls_geomad') "
-        "or the generic prefix (e.g. 'ls_geomad') when accessing GeoMAD data.",
-    ),
-    single_region_output: bool = typer.Option(
-        ...,
-        help="Whether to use the single region prefix (e.g. 'dep_ls_lulc') "
-        "or the generic prefix (e.g. 'ls_lulc') when writing output training data.",
-    ),
-    sensor: str = typer.Option(help="Sensor name (e.g. 'ls')", default=SENSOR),
-    split: Literal["train", "test"] = typer.Option(
-        "train", help="'test' makes the frozen held-out test set (TEST_TILES) instead of training data"
-    ),
-):
+def run_training_data_task(
+    tile_id: str,
+    year: str,
+    region: Literal["pacific", "non-pacific"],
+    training_data_version: str,
+    geomad_version: str,
+    geomad_bucket: str,
+    output_bucket: str,
+    country_name: str,
+    country_code: str,
+    n: int,
+    overwrite: bool,
+    product_owner_geomad: str | None,
+    product_owner_output: str | None,
+    single_region_geomad: bool,
+    single_region_output: bool,
+    sensor: str,
+    split: Literal["train", "test"],
+) -> None:
     """Generate training or test data for LULC classification.
     Read geomad from any bucket and write the data to any bucket.
     """
