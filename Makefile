@@ -26,7 +26,7 @@ echo-env:
 # 	@echo "IMAGE_REPO=$(IMAGE_REPO)"
 
 aws-login:
-	unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN && \
+	unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_DEFAULT_REGION AWS_ENDPOINT_URL && \
 	aws sso login --profile $(AWS_PROFILE)
 
 
@@ -214,6 +214,54 @@ index-lulc-test-dep-staging-ci:
 	--single-region \
 	--product-owner ci \
 	--bucket $(DEP_STAGING_BUCKET);
+
+#### End-to-end tests
+# Manual checks: decimated tiles with a throwaway version, through GeoMAD, its index, LULC and its index.
+E2E_VERSION ?= e2e-$(USER)
+E2E_PACIFIC_TILE ?= 066_021
+E2E_NON_PACIFIC_TILE ?= 119_126
+# Set to --overwrite to run again over existing outputs.
+E2E_OVERWRITE ?=
+E2E_ARGS = --year 2020 --decimated --version $(E2E_VERSION) $(E2E_OVERWRITE)
+E2E_PACIFIC = --tile-id $(E2E_PACIFIC_TILE) --region pacific $(E2E_ARGS)
+E2E_NON_PACIFIC = --tile-id $(E2E_NON_PACIFIC_TILE) --region non-pacific $(E2E_ARGS)
+# TODO: Remove once model 0-2-2 is published (the default --model-path).
+E2E_MODEL = --model-path $(CURDIR)/ldn/models/0-2-2/lulc_random_forest_model.joblib
+
+# Needs AWS_PROFILE set to a DEP staging SSO profile. DEP buckets only hold the Pacific.
+e2e-dep-staging:
+	ldn geomad run $(E2E_PACIFIC) --bucket $(DEP_STAGING_BUCKET)
+	ldn index-to-stac-geoparquet --dataset geomad --geomad-version $(E2E_VERSION) \
+		--single-region --product-owner dep --bucket $(DEP_STAGING_BUCKET)
+	ldn lulc run $(E2E_PACIFIC) $(E2E_MODEL) --geomad-version $(E2E_VERSION) \
+		--single-region-geomad --geomad-bucket $(DEP_STAGING_BUCKET) --output-bucket $(DEP_STAGING_BUCKET)
+	ldn index-to-stac-geoparquet --dataset lulc --lulc-version $(E2E_VERSION) \
+		--single-region --product-owner dep --bucket $(DEP_STAGING_BUCKET)
+
+e2e-dep-staging-clean:
+	aws s3 rm --recursive s3://$(DEP_STAGING_BUCKET)/dep_ls_geomad/$(E2E_VERSION)/
+	aws s3 rm --recursive s3://$(DEP_STAGING_BUCKET)/dep_ls_lulc/$(E2E_VERSION)/
+
+# Needs AWS_PROFILE set to a SourceCoopDataWriter SSO profile. This writes to the public production bucket.
+# One tile per region, because the index needs items in both.
+e2e-source-coop:
+	ldn geomad run $(E2E_PACIFIC) --bucket $(SOURCE_COOP_BUCKET)
+	ldn geomad run $(E2E_NON_PACIFIC) --bucket $(SOURCE_COOP_BUCKET)
+	ldn index-to-stac-geoparquet --dataset geomad --geomad-version $(E2E_VERSION) \
+		--no-single-region --bucket $(SOURCE_COOP_BUCKET)
+	ldn lulc run $(E2E_PACIFIC) $(E2E_MODEL) --geomad-version $(E2E_VERSION) \
+		--no-single-region-geomad --geomad-bucket $(SOURCE_COOP_BUCKET) --output-bucket $(SOURCE_COOP_BUCKET)
+	ldn lulc run $(E2E_NON_PACIFIC) $(E2E_MODEL) --geomad-version $(E2E_VERSION) \
+		--no-single-region-geomad --geomad-bucket $(SOURCE_COOP_BUCKET) --output-bucket $(SOURCE_COOP_BUCKET)
+	ldn index-to-stac-geoparquet --dataset lulc --lulc-version $(E2E_VERSION) \
+		--no-single-region --bucket $(SOURCE_COOP_BUCKET)
+
+e2e-source-coop-clean:
+	for path in geomad-sids/dep_ls_geomad geomad-sids/ci_ls_geomad geomad-sids/ls_geomad \
+		lulc-sids/dep_ls_lulc lulc-sids/ci_ls_lulc lulc-sids/ls_lulc; do \
+		aws s3 rm --recursive s3://$(SOURCE_COOP_BUCKET)/auspatious/$$path/$(E2E_VERSION)/; \
+	done
+
 
 # Visualisation app.
 viz-install:
