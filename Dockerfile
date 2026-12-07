@@ -1,8 +1,8 @@
-# A system GDAL to build fiona (imported by dep_tools.aws), which has no Python 3.14 wheels.
-FROM ghcr.io/osgeo/gdal:ubuntu-small-3.13.1 AS base
+FROM python:3.13-slim AS base
 
-RUN apt-get update && apt-get install -y \
-    python3-dev python3-pip python3-venv git curl build-essential pkg-config \
+# Rust and a C toolchain build datacube-compute, and git installs the git dependencies.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git curl build-essential pkg-config \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 ENV CARGO_HOME="/usr/local/cargo" RUSTUP_HOME="/usr/local/rustup"

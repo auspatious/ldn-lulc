@@ -475,11 +475,9 @@ https://dep-public-staging.s3.us-west-2.amazonaws.com/index.html?prefix=dep_ls_l
 
 ### Quickstart
 
-**1. Install GDAL (to build fiona, which dep-tools imports), Rust (for datacube-compute) and uv**
+**1. Install Rust (for datacube-compute) and uv**
 
 ```bash
-brew upgrade gdal
-
 brew install rustup
 rustup-init
 export PATH="$HOME/.cargo/bin:$PATH"
