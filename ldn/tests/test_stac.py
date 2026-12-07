@@ -141,7 +141,7 @@ def test_geomad_thumbnail():
 def test_geomad_collection_host_and_processor(source_coop, host):
     """Source.Coop hosts the data there, otherwise DEP does. Auspatious processes on DEP infrastructure either way."""
     extent = Extent(SpatialExtent([[0, 0, 1, 1]]), TemporalExtent([[datetime(2020, 1, 1), None]]))
-    providers = build_collection("geomad", extent, False, source_coop).providers
+    providers = build_collection("geomad", extent, "ls_geomad", source_coop).providers
     assert [p.name for p in providers if "host" in p.roles] == [host]
     assert "processor" in next(p for p in providers if p.name == "Digital Earth Pacific").roles
     if source_coop:
@@ -155,7 +155,7 @@ def test_geomad_collection_host_and_processor(source_coop, host):
 def test_lulc_collection_classes_match_the_items():
     """The collection describes the same assets and classes that each LULC item gets."""
     extent = Extent(SpatialExtent([[0, 0, 1, 1]]), TemporalExtent([[datetime(2020, 1, 1), None]]))
-    collection = build_collection("lulc", extent, False, True)
+    collection = build_collection("lulc", extent, "ls_lulc", True)
     item = Item("t", None, None, datetime(2020, 6, 30), {})
     item.add_asset("classification", Asset("classification.tif"))
     add_lulc_stac_metadata(item, "https://example.com/models/0-2-2/m.joblib", LULC_NODATA)

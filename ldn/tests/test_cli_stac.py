@@ -24,7 +24,6 @@ def test_source_coop_collection_key_and_links(tmp_path, monkeypatch):
 
     create_collection(
         dataset="lulc",
-        single_region=False,
         bucket="us-west-2.opendata.source.coop",
         lulc_version="0-0-1",
         model_version="0-2-2",
@@ -81,36 +80,26 @@ class TestIndexToStacGeoparquet:
             ],
         )
 
-    def test_writes_combined_parquet(self, bucket_dir):
-        """Items under both regions' prefixes go into one file. Other files and versions ('0-0-10') are skipped."""
+    def test_dep_index_has_every_region_in_its_collection_folder(self, bucket_dir):
+        """Items of both regions' folders go into the bucket's one index (dep_ls_geomad in DEP's buckets). Other files
+        and versions ('0-0-10') are skipped."""
         self._put_item(bucket_dir, "dep_ls_geomad/0-0-1/066/020/2020/dep_ls_geomad_066_020_2020.stac-item.json")
         self._put_item(bucket_dir, "ci_ls_geomad/0-0-1/119/126/2020/ci_ls_geomad_119_126_2020.stac-item.json")
         self._put_item(bucket_dir, "dep_ls_geomad/0-0-10/066/020/2020/dep_ls_geomad_066_020_2020.stac-item.json")
         (bucket_dir / "dep_ls_geomad/0-0-1/066/020/2020/red.tif").write_bytes(b"")
 
-        result = self._index("--no-single-region")
+        result = self._index()
 
         assert result.exit_code == 0, result.output
-        index = read_sync(str(bucket_dir / "ls_geomad/0-0-1/ls_geomad.parquet"))
+        index = read_sync(str(bucket_dir / "dep_ls_geomad/0-0-1/dep_ls_geomad.parquet"))
         assert sorted(item["id"] for item in index["features"]) == [
             "ci_ls_geomad_119_126_2020",
             "dep_ls_geomad_066_020_2020",
         ]
 
-    def test_single_region_owner(self, bucket_dir):
-        """--product-owner sets both the prefix that's indexed and the index's key."""
-        self._put_item(bucket_dir, "custom_ls_geomad/0-0-1/066/020/2020/custom_ls_geomad_066_020_2020.stac-item.json")
-        self._put_item(bucket_dir, "dep_ls_geomad/0-0-1/066/020/2020/dep_ls_geomad_066_020_2020.stac-item.json")
-
-        result = self._index("--single-region", "--product-owner", "custom")
-
-        assert result.exit_code == 0, result.output
-        index = read_sync(str(bucket_dir / "custom_ls_geomad/0-0-1/custom_ls_geomad.parquet"))
-        assert [item["id"] for item in index["features"]] == ["custom_ls_geomad_066_020_2020"]
-
     def test_raises_when_no_items_found(self, bucket_dir):
         """No index is written without items."""
-        result = self._index("--no-single-region")
+        result = self._index()
 
         assert isinstance(result.exception, LdnError)
         assert "No STAC items" in str(result.exception)

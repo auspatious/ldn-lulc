@@ -87,8 +87,6 @@ index-geomad-test-dep-staging:
 	ldn stac index \
 	--dataset geomad \
 	--geomad-version 0-3-1-test \
-	--single-region \
-	--product-owner dep \
 	--bucket $(DEP_STAGING_BUCKET);
 
 # TODO: Collections in this repo are just for Source.Coop. DEP collections are controlled by dep-stac.
@@ -97,8 +95,6 @@ index-geomad-test-dep-staging:
 # 	--dataset geomad \
 # 	--geomad-version 0-3-1-test \
 # 	--url-root="https://stac.staging.digitalearthpacific.io" \
-# 	--single-region \
-# 	--product-owner dep \
 # 	--bucket $(DEP_STAGING_BUCKET);
 
 
@@ -199,19 +195,11 @@ lulc-predict-test:
 	done;
 
 
+# One index of both regions, in dep_ls_lulc.
 index-lulc-test-dep-staging:
 	ldn stac index \
 	--dataset lulc \
 	--lulc-version 0-2-2 \
-	--single-region \
-	--product-owner dep \
-	--bucket $(DEP_STAGING_BUCKET);
-index-lulc-test-dep-staging-ci:
-	ldn stac index \
-	--dataset lulc \
-	--lulc-version 0-2-2 \
-	--single-region \
-	--product-owner ci \
 	--bucket $(DEP_STAGING_BUCKET);
 
 
@@ -219,7 +207,6 @@ collection-lulc:
 	ldn stac create-collection \
 	--dataset lulc \
 	--lulc-version 0-2-2-test \
-	--no-single-region \
 	--bucket $(SOURCE_COOP_BUCKET);
 
 #### End-to-end tests
@@ -238,12 +225,10 @@ E2E_MODEL = --model-path $(CURDIR)/ldn/models/0-2-2/lulc_random_forest_model.job
 # Needs AWS_PROFILE set to a DEP staging SSO profile. DEP buckets only hold the Pacific.
 e2e-dep-staging:
 	ldn geomad run $(E2E_PACIFIC) --output-bucket $(DEP_STAGING_BUCKET)
-	ldn stac index --dataset geomad --geomad-version $(E2E_VERSION) \
-		--single-region --product-owner dep --bucket $(DEP_STAGING_BUCKET)
+	ldn stac index --dataset geomad --geomad-version $(E2E_VERSION) --bucket $(DEP_STAGING_BUCKET)
 	ldn lulc run $(E2E_PACIFIC) $(E2E_MODEL) --geomad-version $(E2E_VERSION) \
 		--single-region-geomad --geomad-bucket $(DEP_STAGING_BUCKET) --output-bucket $(DEP_STAGING_BUCKET)
-	ldn stac index --dataset lulc --lulc-version $(E2E_VERSION) \
-		--single-region --product-owner dep --bucket $(DEP_STAGING_BUCKET)
+	ldn stac index --dataset lulc --lulc-version $(E2E_VERSION) --bucket $(DEP_STAGING_BUCKET)
 
 e2e-dep-staging-clean:
 	aws s3 rm --recursive s3://$(DEP_STAGING_BUCKET)/dep_ls_geomad/$(E2E_VERSION)/
@@ -254,14 +239,12 @@ e2e-dep-staging-clean:
 e2e-source-coop:
 	ldn geomad run $(E2E_PACIFIC) --output-bucket $(SOURCE_COOP_BUCKET)
 	ldn geomad run $(E2E_NON_PACIFIC) --output-bucket $(SOURCE_COOP_BUCKET)
-	ldn stac index --dataset geomad --geomad-version $(E2E_VERSION) \
-		--no-single-region --bucket $(SOURCE_COOP_BUCKET)
+	ldn stac index --dataset geomad --geomad-version $(E2E_VERSION) --bucket $(SOURCE_COOP_BUCKET)
 	ldn lulc run $(E2E_PACIFIC) $(E2E_MODEL) --geomad-version $(E2E_VERSION) \
 		--no-single-region-geomad --geomad-bucket $(SOURCE_COOP_BUCKET) --output-bucket $(SOURCE_COOP_BUCKET)
 	ldn lulc run $(E2E_NON_PACIFIC) $(E2E_MODEL) --geomad-version $(E2E_VERSION) \
 		--no-single-region-geomad --geomad-bucket $(SOURCE_COOP_BUCKET) --output-bucket $(SOURCE_COOP_BUCKET)
-	ldn stac index --dataset lulc --lulc-version $(E2E_VERSION) \
-		--no-single-region --bucket $(SOURCE_COOP_BUCKET)
+	ldn stac index --dataset lulc --lulc-version $(E2E_VERSION) --bucket $(SOURCE_COOP_BUCKET)
 
 e2e-source-coop-clean:
 	for path in geomad-sids/dep_ls_geomad geomad-sids/ci_ls_geomad geomad-sids/ls_geomad \
