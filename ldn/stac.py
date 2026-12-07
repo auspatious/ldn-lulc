@@ -1,5 +1,6 @@
 """STAC metadata for the GeoMAD and LULC items and collections, and the LULC model's item."""
 
+import asyncio
 import json
 import logging
 import re
@@ -8,7 +9,10 @@ from datetime import datetime as dt
 from typing import Literal
 
 import numpy as np
+import obstore
 import xarray as xr
+from dep_tools.aws import s3_store
+from dep_tools.stac_geoparquet import PARQUET_MEDIA_TYPE, read_stac_items, write_stac_geoparquet
 from dep_tools.stac_utils import PROCESSING_SCHEMA
 from pystac import (
     Asset,
@@ -30,7 +34,24 @@ from shapely import box, unary_union
 from sklearn.ensemble import RandomForestClassifier
 
 from ldn.typology import classes_flipped, rgba_lookup, stac_classes
-from ldn.utils import LULC_NODATA, REFLECTANCE_BANDS, get_public_url_base, model_key, source_coop_prefix
+from ldn.utils import (
+    BUCKET_REGION,
+    LULC_NODATA,
+    REFLECTANCE_BANDS,
+    LdnError,
+    build_prefix,
+    dataset_prefix,
+    get_pathstyle_url_base,
+    get_public_url_base,
+    get_stac_geoparquet_key,
+    is_bucket_source_coop,
+    load_stac_geoparquet_features,
+    model_key,
+    owner_for_region,
+    product_url,
+    source_coop_collection,
+    source_coop_prefix,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -257,6 +278,7 @@ def model_stac_item(model: RandomForestClassifier, bucket: str, version: str, me
     return item
 
 
+# Based on https://github.com/digitalearthpacific/dep-stac/blob/main/dep_collections/dep_ls_geomad.py
 def build_collection(
     dataset: Literal["geomad", "lulc"], extent: Extent, single_region: bool, source_coop: bool
 ) -> Collection:
@@ -326,3 +348,151 @@ def calc_stac_extent(item_collection: ItemCollection) -> Extent:
     temporal_extent = TemporalExtent(intervals=[[min(datetimes), max(datetimes)]])
 
     return Extent(spatial_extent, temporal_extent)
+
+
+def write_collection(
+    dataset: Literal["geomad", "lulc"],
+    version: str,
+    bucket: str,
+    single_region: bool,
+    product_owner: str | None,
+    url_root: str | None,
+    model_version: str,
+    sensor: str,
+) -> None:
+    """Write a dataset's STAC collection JSON, made from a version's STAC-Geoparquet index.
+
+    It links to that index, and for LULC to the model's STAC item in the same bucket. On Source.Coop it's a static file
+    next to the index. DEP's is served by a STAC API (url_root).
+
+    Args:
+        dataset: 'geomad' or 'lulc'.
+        version: The dataset version whose index gives the extent.
+        bucket: S3 bucket to read the index from and write the collection to.
+        single_region: Make a single region collection (e.g. 'dep_ls_geomad').
+        product_owner: The owner prefix of a single region collection (e.g. 'dep').
+        url_root: The STAC API's URL root, or None for the bucket's public URL.
+        model_version: The model version the LULC data was classified with.
+        sensor: Sensor name, e.g. 'ls'.
+    """
+
+    if single_region and not product_owner:
+        raise LdnError("product_owner must be provided when single_region is True.")
+
+    public_url = product_url(bucket, dataset, url_root)
+    _is_source_coop = is_bucket_source_coop(bucket)
+    _dataset_prefix = dataset_prefix(product_owner, sensor, dataset)
+    collection_url_root = f"{public_url}/collections/{_dataset_prefix}"
+
+    parquet_key = get_stac_geoparquet_key(bucket, product_owner, sensor, dataset, version)
+
+    item_collection = load_stac_geoparquet_features(bucket, parquet_key)
+    extent = calc_stac_extent(item_collection)
+    collection = build_collection(dataset, extent, single_region, _is_source_coop)
+
+    key = f"{_dataset_prefix}/collection.json"
+    if _is_source_coop:
+        key = f"{source_coop_prefix(dataset)}/{key}"
+
+    collection.remove_links("root")
+    collection.remove_links("self")
+    # Source.Coop's collection is the static file written here, which its items link to.
+    collection.set_self_href(source_coop_collection(sensor, dataset)[1] if _is_source_coop else collection_url_root)
+    collection.add_link(visualisation_link())
+    collection.add_link(
+        Link(
+            rel="items",
+            target=f"{get_public_url_base(bucket)}/{parquet_key}",
+            media_type="application/vnd.apache.parquet",
+            title=f"STAC-Geoparquet index ({version})",
+        )
+    )
+    if dataset == "lulc":
+        collection.add_link(
+            Link(
+                rel="derived_from",
+                target=f"{get_public_url_base(bucket)}/"
+                f"{model_key(bucket, model_version, f'{model_item_id(model_version)}.stac-item.json')}",
+                media_type=MediaType.JSON,
+                title=f"LULC classification model {model_version}",
+            )
+        )
+    # DEP serves its collections from a STAC API. Source.Coop's is a static file.
+    if not _is_source_coop:
+        collection.add_link(Link(rel="root", target=public_url, media_type="application/json"))
+        collection.add_link(Link(rel="items", target=f"{collection_url_root}/items", media_type="application/geo+json"))
+
+    collection.validate()
+
+    store = s3_store(bucket, BUCKET_REGION, default_content_type="application/json")
+    obstore.put(store, key, json.dumps(collection.to_dict(), indent=2).encode())
+
+    if not _is_source_coop:
+        print(f"Wrote collection to {collection_url_root}")
+        # Writes: https://dep-public-staging.s3.us-west-2.amazonaws.com/dep_ls_geomad/collection.json
+        # TODO: update https://github.com/digitalearthpacific/dep-stac/blob/main/dep_collections/dep_ls_geomad.py
+    else:
+        print(f"Wrote collection to {collection.get_self_href()}")
+
+
+def write_index(
+    dataset: Literal["geomad", "lulc"],
+    version: str,
+    bucket: str,
+    single_region: bool,
+    product_owner: str | None,
+    sensor: str,
+) -> None:
+    """Write a dataset version's STAC-Geoparquet index from its STAC items, streaming.
+
+    Indexes one region's items (single_region, e.g. 'dep_ls_geomad') or both regions' (e.g. 'ls_geomad').
+
+    Args:
+        dataset: 'geomad' or 'lulc'.
+        version: The dataset version to index.
+        bucket: S3 bucket to read the STAC items from and write the index to.
+        single_region: Index one owner's items instead of both regions'.
+        product_owner: The owner prefix of a single region index (e.g. 'dep').
+        sensor: Sensor name, e.g. 'ls'.
+    """
+    prefixes_to_index: list[str] = []
+    parquet_key: str = ""
+    if single_region:
+        if not product_owner:
+            raise LdnError("product_owner must be provided when single_region is True.")
+        prefix = build_prefix(bucket, product_owner, sensor, dataset, version)
+        prefixes_to_index.append(prefix)
+        parquet_key = get_stac_geoparquet_key(bucket, product_owner, sensor, dataset, version)
+    else:
+        for r in ["pacific", "non-pacific"]:
+            r_owner = owner_for_region(r)
+            prefix = build_prefix(bucket, r_owner, sensor, dataset, version)
+            prefixes_to_index.append(prefix)
+        # product_owner?
+        parquet_key = get_stac_geoparquet_key(bucket, product_owner, sensor, dataset, version)
+
+    logger.info(f"{len(prefixes_to_index)} prefixes to index: {prefixes_to_index}")
+
+    store = s3_store(bucket, BUCKET_REGION, default_content_type=PARQUET_MEDIA_TYPE)
+    counts: dict[str, int] = {}
+
+    async def batches():
+        """Yield the STAC items under each prefix in batches, counting them."""
+        for prefix in prefixes_to_index:
+            counts[prefix] = 0
+            # With a trailing slash, so e.g. version '0-2-1' doesn't also list '0-2-10'.
+            async for batch in read_stac_items(store, f"{prefix}/"):
+                counts[prefix] += len(batch)
+                yield batch
+            logger.info(f"Found {counts[prefix]} STAC items for prefix '{prefix}'.")
+            if not counts[prefix]:
+                logger.warning(f"No STAC items found for '{prefix}', skipping.")
+        # Raising stops the write before it finishes, so no empty index is written.
+        if not any(counts.values()):
+            raise LdnError("No STAC items found under any prefix, cannot build index.")
+
+    # Streamed: items are read concurrently and written as they arrive.
+    url = f"{get_pathstyle_url_base(bucket)}/{parquet_key}"
+    logger.info(f"Writing STAC-Geoparquet to {url}")
+    count = asyncio.run(write_stac_geoparquet(batches(), parquet_key, store))
+    logger.info(f"Done. Wrote {count} items to {url}. Is single region: {single_region}. Counts per prefix: {counts}")
