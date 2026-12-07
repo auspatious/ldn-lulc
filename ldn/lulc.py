@@ -33,7 +33,7 @@ from ldn.utils import (
     SOURCE_COOP_PREFIX_LULC,
     LdnError,
     get_pathstyle_url_base,
-    get_stac_geoparquet_key,
+    index_key,
     is_bucket_source_coop,
     model_key,
     owner_for_region,
@@ -57,8 +57,6 @@ class GeomadSearcher(Searcher):
         self,
         geomad_bucket: str,
         region: Literal["pacific", "non-pacific"],
-        geomad_product_owner: str | None,
-        single_region: bool,
         sensor: str,
         geomad_version: str,
         year: str,
@@ -72,10 +70,7 @@ class GeomadSearcher(Searcher):
 
         Args:
             geomad_bucket: S3 bucket where the GeoMAD data is stored.
-            region: Grid region, either "pacific" or "non-pacific".
-            geomad_product_owner: Override the region-derived owner prefix of the GeoMAD.
-            single_region: If True, search the owner's single region index (e.g. 'dep_ls_geomad'), otherwise the
-                many-region index (e.g. 'ls_geomad').
+            region: Grid region, either "pacific" or "non-pacific". The items are in its folder (e.g. 'dep_ls_geomad').
             sensor: Sensor name (e.g. 'ls').
             geomad_version: GeoMAD version string (e.g. "0-3-0").
             year: Year string (e.g. "2020").
@@ -83,10 +78,9 @@ class GeomadSearcher(Searcher):
             gap_fill_years: Years either side of year to also search, 0 for none.
         """
         super().__init__()
-        owner = owner_for_region(region, geomad_product_owner)
-        key = get_stac_geoparquet_key(
-            geomad_bucket, owner if single_region else None, sensor, GEOMAD_DATASET_ID, geomad_version
-        )
+        owner = owner_for_region(region)
+        # The bucket's index of every GeoMAD item, e.g. 'ls_geomad' on Source.Coop.
+        key = index_key(geomad_bucket, sensor, GEOMAD_DATASET_ID, geomad_version)
         self._url = f"{get_pathstyle_url_base(geomad_bucket)}/{key}"
         grid = get_gridspec(region)
         padded_geobox = grid.tile_geobox(tile_id_tuple).pad(FOCAL_PAD)
@@ -102,6 +96,7 @@ class GeomadSearcher(Searcher):
         }
         self._item_id = ids.pop((tile_id_tuple, year))
         self._other_ids = list(ids.values())
+        self._items: ItemCollection | None = None
 
     def search(self, area: GeoBox | None = None) -> ItemCollection:
         """Search for the tile's item and any other items.
@@ -112,17 +107,18 @@ class GeomadSearcher(Searcher):
 
         Returns:
             A pystac ItemCollection with the tile's item first, then the other items found. Missing ones (e.g. open
-            ocean) are skipped.
+            ocean) are skipped. It is kept, so a search before the task runs isn't repeated.
 
         Raises:
             LdnError: If the tile's item is not found.
         """
-        items = [Item.from_dict(doc) for doc in search_sync(self._url, ids=[self._item_id, *self._other_ids])]
-        tile_items = [item for item in items if item.id == self._item_id]
-        if not tile_items:
-            raise LdnError(f"GeoMAD item {self._item_id} not found")
-
-        return ItemCollection(tile_items + [item for item in items if item.id != self._item_id])
+        if self._items is None:
+            items = [Item.from_dict(doc) for doc in search_sync(self._url, ids=[self._item_id, *self._other_ids])]
+            tile_items = [item for item in items if item.id == self._item_id]
+            if not tile_items:
+                raise LdnError(f"GeoMAD item {self._item_id} not found in {self._url}")
+            self._items = ItemCollection(tile_items + [item for item in items if item.id != self._item_id])
+        return self._items
 
 
 class PaddedOdcLoader(OdcLoader):
@@ -397,7 +393,6 @@ def run_classify_task(
     tile_id: str,
     year: str,
     region: Literal["pacific", "non-pacific"],
-    single_region_geomad: bool,
     geomad_bucket: str,
     output_bucket: str,
     version: str,
@@ -466,21 +461,21 @@ def run_classify_task(
         return  # Skip due to no overwrite.
     itempath, stac_creator, writer = components
 
-    # After the overwrite check, so skipped tasks don't download the model.
-    logger.info("Loading model")
-    loaded_model = _load_joblib_model(model_path)
-
     searcher = GeomadSearcher(
         geomad_bucket,
         region,
-        product_owner,
-        single_region_geomad,
         sensor,
         geomad_version,
         year,
         tile_id_tuple,
         gap_fill_years,
     )
+    # Before downloading the model (~650 MB), so a missing GeoMAD index or item fails fast. The task reuses the result.
+    searcher.search()
+
+    # After the overwrite check, so skipped tasks don't download the model.
+    logger.info("Loading model")
+    loaded_model = _load_joblib_model(model_path)
 
     loader = PaddedOdcLoader(
         bands=GEOMAD_BANDS,

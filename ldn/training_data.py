@@ -34,14 +34,15 @@ from ldn.utils import (
     BUCKET_REGION,
     CLASS_ATTR,
     GEOMAD_VERSION,
+    LULC_DATASET_ID,
     LULC_NODATA,
     TEST_DATA_VERSION,
     TRAINING_DATA_VERSION,
     WGS84,
     LdnError,
+    collection_key,
     get_analysis_epsg,
     get_public_url_base,
-    lulc_key,
     parse_tile_id,
     standardise_class,
 )
@@ -548,8 +549,6 @@ def make_training_data(
     geomad_bucket: str,
     output_bucket: str,
     country_of_interest: dict[str, str],
-    product_owner_geomad: str | None,
-    single_region_geomad: bool,
     file_prefix: str,
     output_key: str,
     n: int,
@@ -574,8 +573,6 @@ def make_training_data(
         country_of_interest: Dict mapping country name to ISO3 code.
             If None, uses all countries in the tile.
         n: Number of sample points shared between classes by area, before CLASS_SAMPLE_N_RANGE clips each class.
-        product_owner_geomad: Optional owner override for the GeoMAD data (e.g. "dep" or "ci").
-        single_region_geomad: If True, search the owner's single region GeoMAD index, otherwise the many-region index.
         file_prefix: Local path prefix for the output files, relative to ldn/.
         output_key: S3 key for the output CSV.
         seed: Random seed for reproducible sampling. None for non-reproducible sampling.
@@ -617,8 +614,6 @@ def make_training_data(
         year,
         region=region,
         country_wgs84_buffered=country_wgs84_buffered,
-        product_owner=product_owner_geomad,
-        single_region=single_region_geomad,
         bucket=geomad_bucket,
         geomad_version=geomad_version,
         sensor=sensor,
@@ -671,8 +666,6 @@ def run_training_data_task(
     country_code: str,
     n: int,
     overwrite: bool,
-    product_owner_geomad: str | None,
-    single_region_geomad: bool,
     sensor: str,
     split: Literal["train", "test"],
 ) -> None:
@@ -687,7 +680,6 @@ def run_training_data_task(
     logger.info(
         f"Creating {split} data for tile {tile_id}, year {year}, region {region}, geomad_bucket "
         f"{geomad_bucket}, output_bucket {output_bucket}, country {country_of_interest}, n={n}, overwrite={overwrite}, "
-        f"product_owner_geomad={product_owner_geomad}, "
         f"training_data_version={training_data_version}, test_data_version={TEST_DATA_VERSION}, "
         f"geomad_version={geomad_version}, sensor={sensor}"
     )
@@ -719,8 +711,8 @@ def run_training_data_task(
     # Zero padded indexes
     tile_prefix = f"{data_dir}/{data_version}/{region}/{tile_id_x:03d}/{tile_id_y:03d}"
     file_prefix = f"{tile_prefix}/{year}/samples"
-    # In the region's LULC folder, like its LULC items.
-    output_key = lulc_key(output_bucket, region, f"{file_prefix}.csv")
+    # In the bucket's LULC collection folder, with the models.
+    output_key = collection_key(output_bucket, sensor, LULC_DATASET_ID, f"{file_prefix}.csv")
 
     if not overwrite:
         logger.info(f"Overwrite is False, checking if object exists at s3://{output_bucket}/{output_key}")
@@ -734,7 +726,7 @@ def run_training_data_task(
         logger.info("Overwrite is True, proceeding with processing.")
 
     # Other years use the ANCHOR_YEAR agreement as a vote, so only make them for tiles that have ANCHOR_YEAR samples.
-    anchor_key = lulc_key(output_bucket, region, f"{tile_prefix}/{ANCHOR_YEAR}/samples.csv")
+    anchor_key = collection_key(output_bucket, sensor, LULC_DATASET_ID, f"{tile_prefix}/{ANCHOR_YEAR}/samples.csv")
     if year != ANCHOR_YEAR and not object_exists(output_bucket, anchor_key):
         raise LdnError(f"No {ANCHOR_YEAR} samples at s3://{output_bucket}/{anchor_key}. Generate {ANCHOR_YEAR} first.")
 
@@ -746,8 +738,6 @@ def run_training_data_task(
         geomad_bucket,
         output_bucket,
         country_of_interest,
-        product_owner_geomad,
-        single_region_geomad,
         file_prefix,
         output_key,
         n,
@@ -761,8 +751,6 @@ def search_and_load_geomad_indices_dem(
     year: str,
     region: Literal["pacific", "non-pacific"],
     country_wgs84_buffered: gpd.GeoDataFrame,
-    product_owner: str | None,
-    single_region: bool,
     bucket: str,
     geomad_version: str,
     sensor: str,
@@ -775,8 +763,6 @@ def search_and_load_geomad_indices_dem(
         year: Year string for the GeoMAD item search (e.g. "2020").
         region: Grid region, either "pacific" or "non-pacific".
         country_wgs84_buffered: Buffered country geometry in WGS84, used for the final clip.
-        product_owner: Optional owner override (e.g. "dep" or "ci").
-        single_region: If True, search the owner's single region GeoMAD index, otherwise the many-region index.
         bucket: S3 bucket name where the GeoMAD data is stored.
         geomad_version: GeoMAD version string (e.g. "0-3-0").
 
@@ -792,9 +778,7 @@ def search_and_load_geomad_indices_dem(
 
     # The tile's item (raises if missing) and any neighbouring items to fill the focal statistics padding.
     # Gap fill years is disabled (set to 0) so only this year's data is considered for training data.
-    geomad_items = GeomadSearcher(
-        bucket, region, product_owner, single_region, sensor, geomad_version, year, parse_tile_id(tile_id), 0
-    ).search()
+    geomad_items = GeomadSearcher(bucket, region, sensor, geomad_version, year, parse_tile_id(tile_id), 0).search()
     logger.info(f"Found GeoMAD item {geomad_items[0].id} and {len(geomad_items) - 1} neighbours for year {year}")
 
     bands = [b for b in geomad_items[0].assets if b != "count"]

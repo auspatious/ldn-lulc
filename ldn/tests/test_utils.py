@@ -8,9 +8,7 @@ from ldn.utils import (
     dataset_prefix,
     get_pathstyle_url_base,
     get_public_url_base,
-    get_stac_geoparquet_key,
     index_key,
-    lulc_key,
     model_key,
     owner_for_region,
     parse_tile_id,
@@ -53,29 +51,27 @@ def test_version_and_source_coop_prefix_for_dataset():
 
 
 @pytest.mark.parametrize(
-    "bucket,product_owner,dataset,key,public_base",
+    "bucket,dataset,key,public_base",
     [
         (
             "us-west-2.opendata.source.coop",
-            None,
             "geomad",
             "auspatious/geomad-sids/ls_geomad/0-0-1/ls_geomad.parquet",
             "https://data.source.coop",
         ),
         (
             "dep-public-staging",
-            "dep",
             "geomad",
             "dep_ls_geomad/0-0-1/dep_ls_geomad.parquet",
             None,
         ),
     ],
 )
-def test_bucket_keys_and_urls(bucket, product_owner, dataset, key, public_base):
+def test_bucket_keys_and_urls(bucket, dataset, key, public_base):
     """Only Source.Coop has a key prefix and its own public URL."""
     # Path-style URLs are always us-west-2. Buckets without their own public URL (None) use them.
     pathstyle = f"https://s3.us-west-2.amazonaws.com/{bucket}"
-    assert get_stac_geoparquet_key(bucket, product_owner, "ls", dataset, "0-0-1") == key
+    assert index_key(bucket, "ls", dataset, "0-0-1") == key
     assert get_pathstyle_url_base(bucket) == pathstyle
     assert get_public_url_base(bucket) == (public_base or pathstyle)
 
@@ -147,22 +143,6 @@ def test_model_key(bucket, key):
 def test_product_url(bucket, url_root, expected):
     """The bucket's (or url_root's) URL, under the product's prefix on Source.Coop."""
     assert product_url(bucket, "lulc", url_root) == expected
-
-
-@pytest.mark.parametrize(
-    "bucket,region,key",
-    [
-        ("dep-public-staging", "pacific", "dep_ls_lulc/training_data/0-0-1/pacific/066/021/2020/samples.csv"),
-        (
-            "us-west-2.opendata.source.coop",
-            "non-pacific",
-            "auspatious/lulc-sids/ci_ls_lulc/training_data/0-0-1/non-pacific/066/021/2020/samples.csv",
-        ),
-    ],
-)
-def test_lulc_key(bucket, region, key):
-    """Training and test data are in the region's LULC folder, like its LULC items."""
-    assert lulc_key(bucket, region, f"training_data/0-0-1/{region}/066/021/2020/samples.csv") == key
 
 
 @pytest.mark.parametrize(

@@ -32,13 +32,6 @@ Bucket = Annotated[str, typer.Option(help="S3 bucket to read from and write to."
 ProductOwner = Annotated[
     str | None, typer.Option(help="Owner prefix (e.g. 'dep') instead of the region's ('dep' or 'ci').")
 ]
-SingleRegionGeomad = Annotated[
-    bool,
-    typer.Option(
-        help="Read GeoMAD from the owner's single region index (e.g. 'dep_ls_geomad'), not the many-region index "
-        "(e.g. 'ls_geomad', as on Source.Coop)."
-    ),
-]
 
 Overwrite = Annotated[bool, typer.Option(help="Overwrite existing outputs.")]
 Decimated = Annotated[bool, typer.Option(help="Process at 10 times lower resolution, for testing.")]

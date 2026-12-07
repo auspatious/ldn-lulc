@@ -153,7 +153,6 @@ spec:
           - "{{ workflow.parameters.geomad-version }}"
           - --geomad-bucket
           - "us-west-2.opendata.source.coop"
-          - --no-single-region-geomad
           - --output-bucket
           - "{{ workflow.parameters.output-bucket }}"
           - --split
