@@ -508,15 +508,16 @@ def test_stac_providers():
 
 
 def test_aws_stac_task_run():
-    """Outputs are written, then a STAC item from only the used items, with providers, links and dataset metadata."""
+    """Outputs are written, then a STAC item from only the used items and the writer's file info, with providers,
+    links and dataset metadata."""
     items = ItemCollection([Item(f"item_{year}", None, None, datetime(year, 6, 30), {}) for year in (2019, 2020, 2021)])
     output = xr.Dataset({"red": xr.DataArray([[1]])})
     created: list[tuple] = []
     written: list[Item] = []
 
-    def create_item(data, item_id, source_items):
+    def create_item(data, item_id, source_items, file_info, raster_info, sample_cog_bytes):
         """Record what the STAC creator was given."""
-        created.append((data, item_id, [item.id for item in source_items]))
+        created.append((data, item_id, [item.id for item in source_items], file_info))
         return Item("out", None, None, datetime(2020, 6, 30), {})
 
     stac_writer = SimpleNamespace(write=lambda item, item_id: written.append(item))
@@ -537,14 +538,19 @@ def test_aws_stac_task_run():
             loader=SimpleNamespace(load=lambda items, area: xr.Dataset(coords={"time": [0]})),
             processor=SimpleNamespace(process=lambda data: output),
             providers=stac_providers("lulc", source_coop=False),
-            writer=SimpleNamespace(write=lambda data, item_id: ["red.tif"]),
+            writer=SimpleNamespace(
+                write=lambda data, item_id: ["red.tif"],
+                file_info={"red": {"file:size": 1}},
+                raster_info={},
+                sample_cog_bytes=None,
+            ),
             stac_creator=SimpleNamespace(process=create_item),
             update_item=lambda item: item.properties.update(updated=True),
             used_items=lambda items: [item for item in items if item.datetime.year != 2021],
         )
 
     assert task.run() == ["red.tif"]
-    assert created == [(output, TILE, ["item_2019", "item_2020"])]
+    assert created == [(output, TILE, ["item_2019", "item_2020"], {"red": {"file:size": 1}})]
     [item] = written
     assert [p.name for p in item.common_metadata.providers] == [p.name for p in stac_providers("lulc", False)]
     assert item.get_single_link("related").href == visualisation_link().href

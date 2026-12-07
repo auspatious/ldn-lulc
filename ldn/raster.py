@@ -711,7 +711,15 @@ class AwsStacTask(AreaTask):
         # processing extension fields (from the IMAGE_TAG, COMMIT and IMAGE_REPO env vars) and the antimeridian-safe
         # bbox and geometry.
         used = items if self.used_items is None else self.used_items(items)
-        stac_item = self.stac_creator.process(output_data, self.id, source_items=used)
+        # The writer records each COG's file info and raster info, so the COGs aren't read back from S3.
+        stac_item = self.stac_creator.process(
+            output_data,
+            self.id,
+            source_items=used,
+            file_info=self.writer.file_info,
+            raster_info=self.writer.raster_info,
+            sample_cog_bytes=self.writer.sample_cog_bytes,
+        )
         stac_item.common_metadata.providers = self.providers
         _set_asset_titles(stac_item)
         if self.collection is not None:
