@@ -29,10 +29,6 @@ LulcVersion = Annotated[str, typer.Option(help="Version of the LULC to read, e.g
 OutputBucket = Annotated[str, typer.Option(help="S3 bucket to write to.")]
 GeomadBucket = Annotated[str, typer.Option(help="S3 bucket to read the GeoMAD from.")]
 Bucket = Annotated[str, typer.Option(help="S3 bucket to read from and write to.")]
-ProductOwner = Annotated[
-    str | None, typer.Option(help="Owner prefix (e.g. 'dep') instead of the region's ('dep' or 'ci').")
-]
-
 Overwrite = Annotated[bool, typer.Option(help="Overwrite existing outputs.")]
 Decimated = Annotated[bool, typer.Option(help="Process at 10 times lower resolution, for testing.")]
 IntegrationTest = Annotated[bool, typer.Option(help="Process a 5 x 5 pixel corner with one Dask worker, for tests.")]

@@ -176,9 +176,9 @@ lulc-predict-test:
 		tile_id=$$(echo $$site | cut -d: -f1); \
 		region=$$(echo $$site | cut -d: -f2); \
 		if [ "$$region" = pacific ]; then \
-			geomad_args="--geomad-bucket $(DEP_STAGING_BUCKET) --product-owner dep"; \
+			geomad_args="--geomad-bucket $(DEP_STAGING_BUCKET)"; \
 		else \
-			geomad_args="--geomad-bucket $(SOURCE_COOP_BUCKET) --product-owner ci"; \
+			geomad_args="--geomad-bucket $(SOURCE_COOP_BUCKET)"; \
 		fi; \
 		for year in 2020; do \
 			ldn lulc run \

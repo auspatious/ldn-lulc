@@ -19,18 +19,10 @@ from ldn.utils import (
 )
 
 
-@pytest.mark.parametrize(
-    "region,product_owner,expected",
-    [
-        ("pacific", None, PACIFIC_OWNER),
-        ("non-pacific", None, NON_PACIFIC_OWNER),
-        ("pacific", "custom", "custom"),
-        ("non-pacific", "custom", "custom"),
-    ],
-)
-def test_owner_for_region(region, product_owner, expected):
-    """The region's owner, unless overridden."""
-    assert owner_for_region(region, product_owner) == expected
+@pytest.mark.parametrize("region,expected", [("pacific", PACIFIC_OWNER), ("non-pacific", NON_PACIFIC_OWNER)])
+def test_owner_for_region(region, expected):
+    """Each region's owner prefix."""
+    assert owner_for_region(region) == expected
 
 
 @pytest.mark.parametrize(
