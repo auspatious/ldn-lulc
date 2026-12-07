@@ -1,11 +1,7 @@
 import logging
-import sys
 from typing import Annotated, Literal
 
 import typer
-from dask.distributed import Client as DaskClient
-from dask.distributed import KilledWorker
-from dep_tools.exceptions import EmptyCollectionError
 from dep_tools.loaders import OdcLoader
 from dep_tools.searchers import PystacSearcher
 
@@ -15,10 +11,9 @@ from ldn.geomad import (
     USGS_CATALOG,
     USGS_COLLECTION,
     GeoMADProcessor,
-    InsufficientScenesError,
 )
 from ldn.grids import get_gridspec
-from ldn.pipeline import AwsStacTask, build_pipeline_components
+from ldn.pipeline import AwsStacTask, build_pipeline_components, run_task, task_geobox
 from ldn.stac import geomad_thumbnail
 from ldn.utils import (
     GEOMAD_DATASET_ID,
@@ -37,9 +32,6 @@ from ldn.utils import (
 
 geomad_app = typer.Typer()
 logger = logging.getLogger(__name__)
-
-EXIT_OOM = 42  # KilledWorker — retry with more resources
-EXIT_SKIP = 43  # too few scenes / no items — expected, don't retry
 
 
 def _count_scenes(
@@ -170,27 +162,13 @@ def run(
             else:
                 logger.info("Not in LS7 era so not using buffered temporal search.")
 
-    grid = get_gridspec(region=region)
-    geobox = grid.tile_geobox(tile_id_tuple)
+    geobox = task_geobox(region, tile_id_tuple, decimated, integration_test)
     # GeoMAD output is always written under an owner prefix (e.g. 'dep_ls_geomad').
     owner = owner_for_region(region, product_owner)
 
-    if decimated:
-        logger.warning("Warning, using decimated (low resolution) for testing purposes.")
-        geobox = geobox.zoom_out(10)
-
     if integration_test:
-        logger.warning(
-            "Integration test mode: using 5x5 pixel geobox and limiting to 3 items for very fast processing."
-        )
-        geobox = geobox[0:5, 0:5]
         search_kwargs["max_items"] = 4  # Only need 3 but these get merged on solar day.
-        n_workers = 1
-        threads_per_worker = 1
-        memory_limit = "1GB"
-        # TODO: Implement these to further speed up.
-        # mask_clouds_kwargs["filters"] = None
-        # geomad_options["maxiters"] = 1
+        n_workers, threads_per_worker, memory_limit = 1, 1, "1GB"
 
     configure_s3_access_profile()  # Access must be configured here for Dask.
 
@@ -253,41 +231,17 @@ def run(
         },
     )
 
-    try:
-        with DaskClient(
-            n_workers=n_workers,
-            threads_per_worker=threads_per_worker,
-            memory_limit=memory_limit,
-        ):
-            paths = AwsStacTask(
-                itempath=itempath,
-                id=tile_id_tuple,
-                area=geobox,
-                searcher=searcher,
-                loader=loader,
-                processor=processor,
-                logger=logger,
-                writer=writer,
-                stac_creator=stac_creator,
-                collection=source_coop_collection(sensor, GEOMAD_DATASET_ID) if _is_source_coop else None,
-                thumbnail=geomad_thumbnail,
-            ).run()
-            logger.info(
-                f"Completed processing. Wrote {len(paths)} files to {itempath.stac_path(tile_id_tuple, absolute=True)}"
-            )
-
-    except EmptyCollectionError:
-        logger.exception("No items found for this tile")
-        sys.exit(EXIT_SKIP)
-
-    except InsufficientScenesError as e:
-        logger.exception(f"Failed to process with error: {e}")
-        sys.exit(EXIT_SKIP)
-
-    except KilledWorker as e:
-        logger.exception(f"Failed to process with error: {e}")
-        sys.exit(EXIT_OOM)
-
-    except Exception:
-        logger.exception("Failed to process with error")
-        raise  # let it exit 1 naturally with full traceback
+    task = AwsStacTask(
+        itempath=itempath,
+        id=tile_id_tuple,
+        area=geobox,
+        searcher=searcher,
+        loader=loader,
+        processor=processor,
+        logger=logger,
+        writer=writer,
+        stac_creator=stac_creator,
+        collection=source_coop_collection(sensor, GEOMAD_DATASET_ID) if _is_source_coop else None,
+        thumbnail=geomad_thumbnail,
+    )
+    run_task(task, n_workers, threads_per_worker, memory_limit)

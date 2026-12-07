@@ -7,7 +7,8 @@ from dep_tools.stac_utils import set_stac_properties
 from odc.algo import mask_cleanup
 from xarray import DataArray, Dataset
 
-from ldn.utils import LANDSAT_OFFSET, LANDSAT_SCALE, REFLECTANCE_BANDS, LdnError
+from ldn.pipeline import SkipTask
+from ldn.utils import LANDSAT_OFFSET, LANDSAT_SCALE, REFLECTANCE_BANDS
 
 USGS_CATALOG = "https://earth-search.aws.element84.com/v1"
 USGS_COLLECTION = "landsat-c2-l2"
@@ -250,7 +251,7 @@ def mask_nodata_clouds_saturated(
     return ds
 
 
-class InsufficientScenesError(LdnError):
+class InsufficientScenesError(SkipTask):
     """Raised when there are too few timesteps to process."""
 
 

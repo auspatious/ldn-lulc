@@ -8,7 +8,6 @@ import numpy as np
 import pandas as pd
 import typer
 import xarray as xr
-from dask.distributed import Client as DaskClient
 from dep_tools.loaders import OdcLoader
 from dep_tools.namers import GenericItemPath
 from dep_tools.processors import Processor
@@ -23,7 +22,7 @@ from sklearn.ensemble import RandomForestClassifier
 from ldn.aws import configure_s3_access_profile
 from ldn.features import FOCAL_PAD, crop_to_geobox, make_features
 from ldn.grids import get_gridspec
-from ldn.pipeline import AwsStacTask, build_pipeline_components
+from ldn.pipeline import AwsStacTask, build_pipeline_components, run_task, task_geobox
 from ldn.stac import MODEL_NAME, add_lulc_stac_metadata, lulc_thumbnail
 from ldn.utils import (
     GEOMAD_BANDS,
@@ -486,20 +485,9 @@ def run_classify_task(
 
     tile_id_tuple = parse_tile_id(tile_id)
 
-    logger.info("Getting gridspec and geobox for tile")
-    grid = get_gridspec(region)
-    geobox = grid.tile_geobox(tile_id_tuple)
-
-    if decimated:
-        logger.warning("Warning, using decimated (low resolution) for testing purposes.")
-        geobox = geobox.zoom_out(10)
-
+    geobox = task_geobox(region, tile_id_tuple, decimated, integration_test)
     if integration_test:
-        logger.warning("Integration test mode: using 5x5 pixel geobox for very fast processing.")
-        geobox = geobox[0:5, 0:5]
-        n_workers = 1
-        threads_per_worker = 1
-        memory_limit = "1GB"
+        n_workers, threads_per_worker, memory_limit = 1, 1, "1GB"
 
     configure_s3_access_profile()  # Access must be configured here for Dask.
 
@@ -556,31 +544,19 @@ def run_classify_task(
         gap_fill_years=gap_fill_years,
     )
 
-    try:
-        with DaskClient(
-            n_workers=n_workers,
-            threads_per_worker=threads_per_worker,
-            memory_limit=memory_limit,
-        ):
-            paths = AwsStacTask(
-                itempath=itempath,
-                id=tile_id_tuple,
-                area=geobox,
-                searcher=searcher,
-                loader=loader,
-                processor=processor,
-                update_item=partial(add_lulc_stac_metadata, model_path=model_path, nodata_value=nodata_value),
-                used_items=processor.used_items,
-                logger=logger,
-                writer=writer,
-                stac_creator=stac_creator,
-                collection=source_coop_collection(sensor, LULC_DATASET_ID) if _is_source_coop else None,
-                thumbnail=lulc_thumbnail,
-            ).run()
-            logger.info(
-                f"Completed processing. Wrote {len(paths)} files to {itempath.stac_path(tile_id_tuple, absolute=True)}"
-            )
-
-    except Exception:
-        logger.exception("Failed to process with error")
-        raise  # let it exit 1 naturally with full traceback
+    task = AwsStacTask(
+        itempath=itempath,
+        id=tile_id_tuple,
+        area=geobox,
+        searcher=searcher,
+        loader=loader,
+        processor=processor,
+        update_item=partial(add_lulc_stac_metadata, model_path=model_path, nodata_value=nodata_value),
+        used_items=processor.used_items,
+        logger=logger,
+        writer=writer,
+        stac_creator=stac_creator,
+        collection=source_coop_collection(sensor, LULC_DATASET_ID) if _is_source_coop else None,
+        thumbnail=lulc_thumbnail,
+    )
+    run_task(task, n_workers, threads_per_worker, memory_limit)

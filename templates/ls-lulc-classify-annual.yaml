@@ -130,7 +130,13 @@ spec:
       activeDeadlineSeconds: 1500 # 25 mins
       retryStrategy:
         limit: 2
-        retryPolicy: OnError
+        # Only retry on killed worker or OOM errors, not a skip (exit 43). Error means exit code is unavailable
+        # (kubernetes killed the pod).
+        expression: >-
+          asInt(lastRetry.exitCode) == 42 ||
+          asInt(lastRetry.exitCode) == 137 ||
+          asInt(lastRetry.exitCode) == 143 ||
+          lastRetry.status == "Error"
         backoff:
           duration: "2m"
           factor: 2

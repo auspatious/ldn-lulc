@@ -2,11 +2,15 @@
 
 import logging
 import os
+import sys
 from collections.abc import Callable
 from typing import Literal
 
 import xarray as xr
+from dask.distributed import Client as DaskClient
+from dask.distributed import KilledWorker
 from dep_tools.aws import object_exists
+from dep_tools.exceptions import EmptyCollectionError
 from dep_tools.loaders import StacLoader
 from dep_tools.namers import S3ItemPath
 from dep_tools.processors import Processor
@@ -18,10 +22,19 @@ from dep_tools.writers import AwsDsCogWriter, AwsStacWriter
 from odc.geo.geobox import GeoBox
 from pystac import Item, ItemCollection
 
+from ldn.grids import get_gridspec
 from ldn.stac import set_asset_titles, set_collection, stac_providers, visualisation_link
 from ldn.utils import LdnError, get_public_url_base, is_bucket_source_coop
 
 logger = logging.getLogger(__name__)
+
+# Exit codes the Argo workflows act on.
+EXIT_OOM = 42  # A Dask worker was killed: retry with more resources.
+EXIT_SKIP = 43  # Nothing to process (e.g. too few scenes): expected, so don't retry.
+
+
+class SkipTask(LdnError):
+    """Raised when a tile has nothing to process, so it's skipped (EXIT_SKIP) rather than failed."""
 
 
 # This is needed to support Source.Coop prefix.
@@ -171,3 +184,54 @@ class AwsStacTask(AreaTask):
         self.stac_writer.write(stac_item, self.id)
 
         return paths
+
+
+def task_geobox(
+    region: Literal["pacific", "non-pacific"], tile_id: tuple[int, int], decimated: bool, integration_test: bool
+) -> GeoBox:
+    """The tile's geobox: 10 times coarser if decimated, or a 5 x 5 pixel corner for integration tests.
+
+    Args:
+        region: The tile's grid region.
+        tile_id: The tile's (x, y) index in the grid.
+        decimated: Use a 10 times lower resolution, for testing.
+        integration_test: Use a 5 x 5 pixel corner, for fast tests.
+
+    Returns:
+        The geobox to process.
+    """
+    geobox = get_gridspec(region).tile_geobox(tile_id)
+    if decimated:
+        logger.warning("Warning, using decimated (low resolution) for testing purposes.")
+        geobox = geobox.zoom_out(10)
+    if integration_test:
+        logger.warning("Integration test mode: using 5x5 pixel geobox for very fast processing.")
+        geobox = geobox[0:5, 0:5]
+    return geobox
+
+
+def run_task(task: AwsStacTask, n_workers: int, threads_per_worker: int, memory_limit: str) -> None:
+    """Run a task on a local Dask cluster, exiting with EXIT_SKIP or EXIT_OOM for the workflow to act on.
+
+    Args:
+        task: The GeoMAD or LULC task for a tile and year.
+        n_workers: Dask workers.
+        threads_per_worker: Threads per Dask worker.
+        memory_limit: Memory limit per Dask worker, e.g. "10GB".
+    """
+    logger.info(
+        f"Dask config: n_workers={n_workers}, threads_per_worker={threads_per_worker}, memory_limit={memory_limit}"
+    )
+    try:
+        with DaskClient(n_workers=n_workers, threads_per_worker=threads_per_worker, memory_limit=memory_limit):
+            paths = task.run()
+        logger.info(f"Completed processing. Wrote {len(paths)} files.")
+    except (EmptyCollectionError, SkipTask):
+        logger.exception("Nothing to process for this tile and year")
+        sys.exit(EXIT_SKIP)
+    except KilledWorker:
+        logger.exception("A Dask worker was killed")
+        sys.exit(EXIT_OOM)
+    except Exception:
+        logger.exception("Failed to process with error")
+        raise  # Exits 1 with the full traceback.
