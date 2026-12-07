@@ -5,8 +5,8 @@ metadata:
   namespace: argo
 spec:
   entrypoint: workflow-entrypoint
-  # serviceAccountName: public-bucket-writer # DEP Staging
-  serviceAccountName: open-data-bucket-writer # DEP Prod
+  serviceAccountName: public-bucket-writer # DEP Staging
+  # serviceAccountName: open-data-bucket-writer # DEP Prod
   ttlStrategy:
     secondsAfterCompletion: 300
   podGC:
@@ -20,20 +20,20 @@ spec:
   # TODO: Need to disactivate all dep-specific tags to run non-Pacific processes in another Argo instance.
   nodeSelector:
     karpenter.sh/capacity-type: "spot" # Just to be explicit. In dep-terraform, the data-processing nodepool can only pick spot instances
-    # dep/workload: data-processing # DEP Staging
-    dep/workload: data-processing-public # DEP Prod
+    dep/workload: data-processing # DEP Staging
+    # dep/workload: data-processing-public # DEP Prod
   tolerations:
     - key: dep/workload
       operator: Equal
-      # value: data-processing # DEP Staging
-      value: data-processing-public # DEP Prod
+      value: data-processing # DEP Staging
+      # value: data-processing-public # DEP Prod
       effect: NoSchedule
   arguments:
     parameters:
       - name: image-name
         value: "ghcr.io/auspatious/ldn-lulc"
       - name: image-tag
-        value: "0.2.2"
+        value: "0.3.0"
       - name: dataset
         # "geomad", or "lulc"
         value: "geomad"
@@ -41,14 +41,15 @@ spec:
       - name: geomad-version # Needed for both datasets because LULC depends on GeoMAD.
         value: "0-3-0"
       - name: lulc-version # Only needed for LULC dataset.
-        value: "0-0-9"
+        value: "0-3-0"
       - name: bucket
         # value: "dep-public-staging" # DEP Staging
-        value: "dep-public-data" # DEP Prod
+        # value: "dep-public-data" # DEP Prod
+        value: "us-west-2.opendata.source.coop" # Source Coop
       - name: collection-url-root
         # value: "https://stac.staging.digitalearthpacific.io/collections" # DEP Staging
-        value: "https://stac.digitalearthpacific.org/collections" # DEP Prod
-        # value: "" # For Source Coop, leave empty so collection-url-root defaults. "None" would be used as the URL.
+        # value: "https://stac.digitalearthpacific.org/collections" # DEP Prod
+        value: "" # For Source Coop, leave empty so collection-url-root defaults. "None" would be used as the URL.
 
   templates:
     - name: workflow-entrypoint
@@ -57,9 +58,9 @@ spec:
           - name: index-to-stac-geoparquet
             template: index-to-stac-geoparquet
 
-          # - name: make-geomad-collection
-          #   depends: index-to-stac-geoparquet.Succeeded
-          #   template: make-geomad-collection
+          - name: make-geomad-collection
+            depends: index-to-stac-geoparquet.Succeeded
+            template: make-geomad-collection
 
 
     - name: index-to-stac-geoparquet
@@ -84,28 +85,24 @@ spec:
           - --bucket
           - "{{ workflow.parameters.bucket }}"
 
-    # Collection already exists for DEP prod so don't need to make it here.
-
-    # - name: make-geomad-collection
-    #   activeDeadlineSeconds: 900 # 15 mins
-    #   container:
-    #     image: "{{ workflow.parameters.image-name }}:{{ workflow.parameters.image-tag }}"
-    #     imagePullPolicy: IfNotPresent
-    #     resources:
-    #       requests:
-    #         memory: 2Gi
-    #         cpu: 1
-    #     command: [ldn]
-    #     args:
-    #       - stac
-    #       - create-collection
-    #       - --dataset
-    #       - "{{ workflow.parameters.dataset }}"
-    #       - --geomad-version
-    #       - "{{ workflow.parameters.geomad-version }}"
-    #       - --lulc-version
-    #       - "{{ workflow.parameters.lulc-version }}"
-    #       - --collection-url-root
-    #       - "{{ workflow.parameters.collection-url-root }}"
-    #       - --bucket
-    #       - "{{ workflow.parameters.bucket }}"
+    - name: make-geomad-collection
+      activeDeadlineSeconds: 900 # 15 mins
+      container:
+        image: "{{ workflow.parameters.image-name }}:{{ workflow.parameters.image-tag }}"
+        imagePullPolicy: IfNotPresent
+        resources:
+          requests:
+            memory: 2Gi
+            cpu: 1
+        command: [ldn]
+        args:
+          - stac
+          - create-collection
+          - --dataset
+          - "{{ workflow.parameters.dataset }}"
+          - --geomad-version
+          - "{{ workflow.parameters.geomad-version }}"
+          - --lulc-version
+          - "{{ workflow.parameters.lulc-version }}"
+          - --bucket
+          - "{{ workflow.parameters.bucket }}"
