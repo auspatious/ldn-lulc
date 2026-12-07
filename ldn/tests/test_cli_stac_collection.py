@@ -1,9 +1,11 @@
+import json
 from datetime import datetime
+from unittest.mock import MagicMock
 
 import pytest
-from pystac import Asset, Extent, Item, SpatialExtent, TemporalExtent
+from pystac import Asset, Extent, Item, ItemCollection, SpatialExtent, TemporalExtent
 
-from ldn.cli_stac_collection import _run_create_collection
+from ldn.cli_stac_collection import _run_create_collection, create_collection
 from ldn.lulc import _add_lulc_stac_metadata
 from ldn.utils import LULC_NODATA
 
@@ -35,3 +37,20 @@ def test_lulc_collection_classes_match_the_items():
     assert list(collection.item_assets) == ["classification", *(f"probability_{v}" for v in range(1, 8)), "gap_filled"]
     classes = collection.item_assets["classification"].properties["classification:classes"]
     assert classes == item.assets["classification"].extra_fields["classification:classes"]
+
+
+def test_source_coop_collection_key_and_self_link(monkeypatch):
+    """Source.Coop's collection is a static file in its product folder, which its self link points to."""
+    item = Item("dep_ls_lulc_066_021_2020", None, [0, 0, 1, 1], datetime(2020, 6, 30), {})
+    monkeypatch.setattr("ldn.cli_stac_collection.load_stac_geoparquet_features", lambda b, k: ItemCollection([item]))
+    puts = []
+    monkeypatch.setattr("ldn.cli_stac_collection.s3_client", MagicMock(put_object=lambda **kw: puts.append(kw)))
+
+    create_collection(
+        dataset="lulc", single_region=False, bucket="us-west-2.opendata.source.coop", lulc_version="0-0-1"
+    )
+
+    [put] = puts
+    assert put["Key"] == "auspatious/lulc-sids/ls_lulc/collection.json"
+    links = json.loads(put["Body"])["links"]
+    assert next(link["href"] for link in links if link["rel"] == "self") == f"https://data.source.coop/{put['Key']}"
