@@ -44,3 +44,7 @@ updates:
     groups:
       viz:
         patterns: ["*"]
+    # deck.gl's interleaved overlay (@deck.gl/mapbox 9.4) reads map.transform, which maplibre-gl 6 removed.
+    ignore:
+      - dependency-name: maplibre-gl
+        update-types: ["version-update:semver-major"]
