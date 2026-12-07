@@ -154,7 +154,7 @@ spec:
           - run
           - --tile-id
           - "{{ inputs.parameters.tile-id }}"
-          - --bucket
+          - --output-bucket
           - "{{ workflow.parameters.bucket }}"
           - --year
           - "{{ inputs.parameters.year }}"

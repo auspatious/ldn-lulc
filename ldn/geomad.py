@@ -367,7 +367,7 @@ def run_geomad_task(
     year: str,
     version: str,
     region: Literal["pacific", "non-pacific"],
-    bucket: str,
+    output_bucket: str,
     product_owner: str | None,
     overwrite: bool,
     decimated: bool,
@@ -394,8 +394,8 @@ def run_geomad_task(
     """
 
     logger.info(
-        f"tile={tile_id} year={year} version={version} region={region} bucket={bucket} overwrite={overwrite} "
-        f"decimated={decimated} mask_shadow={mask_shadow} geomad_threads={geomad_threads}",
+        f"tile={tile_id} year={year} version={version} region={region} output_bucket={output_bucket} "
+        f"overwrite={overwrite} decimated={decimated} mask_shadow={mask_shadow} geomad_threads={geomad_threads}",
     )
     logger.info(
         f"Dask config: n_workers={n_workers}, threads_per_worker={threads_per_worker}, "
@@ -453,14 +453,14 @@ def run_geomad_task(
 
     configure_s3_access_profile()  # Access must be configured here for Dask.
 
-    _is_source_coop = is_bucket_source_coop(bucket)
-    collection_url_root = collection_url_root or f"{product_url(bucket, GEOMAD_DATASET_ID)}/collections"
+    _is_source_coop = is_bucket_source_coop(output_bucket)
+    collection_url_root = collection_url_root or f"{product_url(output_bucket, GEOMAD_DATASET_ID)}/collections"
 
     components = build_pipeline_components(
         tile_id_tuple,
         year,
         version,
-        bucket,
+        output_bucket,
         owner,
         GEOMAD_DATASET_ID,
         SOURCE_COOP_PREFIX_GEOMAD if _is_source_coop else None,

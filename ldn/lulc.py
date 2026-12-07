@@ -422,9 +422,6 @@ def run_classify_task(
     GeoMAD is loaded straight onto the tile geobox, which is the GeoMAD item's native grid, so no reprojection is
     needed and antimeridian-crossing tiles load correctly.
     """
-    if not 2000 <= int(year) <= 2025:
-        raise LdnError("Year must be between 2000 and 2025.")
-
     logger.info(f"Starting processing. Tile ID: {tile_id}, Year: {year}, Region: {region}, Version: {version}.")
     logger.info(
         f"Dask config: n_workers={n_workers}, threads_per_worker={threads_per_worker}, "

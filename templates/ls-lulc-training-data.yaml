@@ -146,7 +146,7 @@ spec:
           - "{{ inputs.parameters.country-name }}"
           - --country-code
           - "{{ inputs.parameters.country-code }}"
-          - --training-data-version
+          - --version
           - "{{ workflow.parameters.training-data-version }}"
           - --geomad-version
           - "{{ workflow.parameters.geomad-version }}"

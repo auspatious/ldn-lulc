@@ -7,6 +7,7 @@ import typer
 
 from ldn import get_version
 from ldn.cli_geomad import geomad_app
+from ldn.cli_options import Dataset, GeomadVersion, LulcVersion, ProductOwner, Sensor
 from ldn.cli_grid import grid_app
 from ldn.cli_lulc import lulc_app
 from ldn.cli_stac import stac_app
@@ -55,15 +56,15 @@ def version() -> None:
 
 @app.command()
 def print_tasks(
-    years: Annotated[str, typer.Option()],
+    years: Annotated[str, typer.Option(help="Years, e.g. '2020', '2020,2021' or '2000-2025'.")],
     bucket: Annotated[str, typer.Option(help="S3 bucket to check for existing outputs.")],
-    region: Annotated[Literal["all", "pacific", "non-pacific"], typer.Option()] = "all",
-    dataset: Annotated[Literal["geomad", "lulc"], typer.Option(help="Dataset name.")] = "geomad",
-    geomad_version: Annotated[str, typer.Option(help="Version string for GeoMAD dataset.")] = GEOMAD_VERSION,
-    lulc_version: Annotated[str, typer.Option(help="Version string for LULC dataset.")] = LULC_VERSION,
-    product_owner: Annotated[str | None, typer.Option(help="Override the region-derived owner prefix.")] = None,
-    overwrite: Annotated[bool, typer.Option(help="If true, skip filtering existing outputs.")] = False,
-    sensor: Annotated[str, typer.Option(help="Sensor name, e.g. 'ls' for Landsat.")] = SENSOR,
+    region: Annotated[Literal["all", "pacific", "non-pacific"], typer.Option(help="Grid region, or 'all'.")] = "all",
+    dataset: Dataset = "geomad",
+    geomad_version: GeomadVersion = GEOMAD_VERSION,
+    lulc_version: LulcVersion = LULC_VERSION,
+    product_owner: ProductOwner = None,
+    overwrite: Annotated[bool, typer.Option(help="List every task, without checking for existing outputs.")] = False,
+    sensor: Sensor = SENSOR,
 ) -> None:
     """Print tasks for given years, optionally filtering out those with existing outputs."""
     version = version_for_dataset(dataset, geomad_version, lulc_version)
