@@ -147,6 +147,10 @@ spec:
           limits:
             memory: 28Gi
             cpu: 4
+        # dep:run_id in the STAC items. Argo only sets ARGO_WORKFLOW_NAME in this container from v4.1 (DEP runs v3.7).
+        env:
+          - name: PROCESSING_RUN_ID
+            value: "{{ workflow.name }}"
         command: [ldn]
         args:
           - lulc
