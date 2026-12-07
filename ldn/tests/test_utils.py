@@ -1,6 +1,5 @@
 import pytest
 
-from ldn.aws import aws_session
 from ldn.utils import (
     NON_PACIFIC_OWNER,
     PACIFIC_OWNER,
@@ -69,8 +68,8 @@ def test_version_and_source_coop_prefix_for_dataset():
 )
 def test_bucket_keys_and_urls(bucket, product_owner, dataset, key, public_base):
     """Only Source.Coop has a key prefix and its own public URL."""
-    # Path-style URLs use the session's region. Buckets without their own public URL (None) use them.
-    pathstyle = f"https://s3.{aws_session.region_name}.amazonaws.com/{bucket}"
+    # Path-style URLs are always us-west-2. Buckets without their own public URL (None) use them.
+    pathstyle = f"https://s3.us-west-2.amazonaws.com/{bucket}"
     assert get_stac_geoparquet_key(bucket, product_owner, "ls", dataset, "0-0-1") == key
     assert get_pathstyle_url_base(bucket) == pathstyle
     assert get_public_url_base(bucket) == (public_base or pathstyle)

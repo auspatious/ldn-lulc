@@ -9,7 +9,7 @@ from rustac import read_sync
 from rustac import store as rustac_store
 from xarray import full_like
 
-from ldn.aws import aws_session, get_credential_provider
+from ldn.aws import get_credential_provider
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +123,9 @@ WGS84 = "EPSG:4326"
 #    https://data.source.coop.
 # S3 URLs are path style (https://s3.us-west-2.amazonaws.com/<bucket>/<key>), because virtual hosted style
 # (https://<bucket>.s3.us-west-2.amazonaws.com/<key>) breaks for dotted bucket names like Source.Coop's.
+
+# All the buckets are in us-west-2. URLs use it, not the runner's AWS region.
+BUCKET_REGION = "us-west-2"
 
 # Source.Coop's AWS bucket, with both regions.
 SOURCE_COOP_BUCKET = "us-west-2.opendata.source.coop"
@@ -262,7 +265,7 @@ def get_pathstyle_url_base(bucket: str) -> str:
     e.g. https://s3.us-west-2.amazonaws.com/dep-public-staging               (DEP)
          https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop   (Source.Coop)
     """
-    return f"https://s3.{aws_session.region_name}.amazonaws.com/{bucket}"
+    return f"https://s3.{BUCKET_REGION}.amazonaws.com/{bucket}"
 
 
 def get_public_url_base(bucket: str) -> str:

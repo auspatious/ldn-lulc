@@ -18,7 +18,6 @@ from pystac import Item, ItemCollection
 from pystac.extensions.projection import ProjectionExtension
 from scipy.ndimage import generic_filter
 
-from ldn.aws import aws_session
 from ldn.raster import (
     FOCAL_FEATURES,
     FOCAL_PAD,
@@ -471,7 +470,7 @@ def _build(bucket: str, source_coop_prefix: str | None, overwrite: bool):
         (
             "dep-public-staging",
             None,
-            f"https://s3.{aws_session.region_name}.amazonaws.com/dep-public-staging/{STAC_KEY}",
+            f"https://s3.us-west-2.amazonaws.com/dep-public-staging/{STAC_KEY}",
         ),
     ],
 )
