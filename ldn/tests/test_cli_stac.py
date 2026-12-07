@@ -19,8 +19,8 @@ def test_source_coop_collection_key_and_links(tmp_path, monkeypatch):
     """Source.Coop's collection is a static file in its product folder, which its self link and items point to. It
     links to the version's STAC-Geoparquet index and the model's STAC item."""
     item = Item("dep_ls_lulc_066_021_2020", None, [0, 0, 1, 1], datetime(2020, 6, 30), {})
-    monkeypatch.setattr("ldn.cli_stac.load_stac_geoparquet_features", lambda b, k: ItemCollection([item]))
-    monkeypatch.setattr("ldn.cli_stac.s3_store", lambda *_, **__: LocalStore(tmp_path))
+    monkeypatch.setattr("ldn.stac.load_stac_geoparquet_features", lambda b, k: ItemCollection([item]))
+    monkeypatch.setattr("ldn.stac.s3_store", lambda *_, **__: LocalStore(tmp_path))
 
     create_collection(
         dataset="lulc",
@@ -53,7 +53,7 @@ class TestIndexToStacGeoparquet:
     @pytest.fixture
     def bucket_dir(self, tmp_path, monkeypatch) -> Path:
         """A local obstore folder in place of the bucket's S3 store."""
-        monkeypatch.setattr("ldn.cli_stac.s3_store", lambda *_, **__: LocalStore(tmp_path))
+        monkeypatch.setattr("ldn.stac.s3_store", lambda *_, **__: LocalStore(tmp_path))
         return tmp_path
 
     @staticmethod

@@ -108,11 +108,23 @@ LULC_DATASET_ID = "lulc"
 LS7_YEAR_THRESHOLD = 2012
 # Years with training data. Each year from 2017 to 2021 has at least 2 LULC products to agree (2020 has 3), see
 # plan-label-propagation2.md.
+# The years the products cover.
+FIRST_YEAR = 2000
+LAST_YEAR = 2025
 TRAINING_DATA_YEARS = ["2020", "2021"]
 CLASS_ATTR = "lulc"
 # Nodata for LULC classes, in the reference products and our outputs (no_data in typology_mapping.yaml).
 LULC_NODATA = 255
 WGS84 = "EPSG:4326"
+
+# Landsat surface reflectance bands, and the GeoMAD median absolute deviation bands.
+REFLECTANCE_BANDS = ["red", "green", "blue", "nir08", "swir16", "swir22"]
+MAD_BANDS = ["emad", "smad", "bcmad"]
+# GeoMAD output bands that the LULC classification pipeline needs (excludes "count").
+GEOMAD_BANDS = REFLECTANCE_BANDS + MAD_BANDS
+# Landsat Collection 2 scaling constants (USGS)
+LANDSAT_SCALE = 0.0000275
+LANDSAT_OFFSET = -0.2
 
 
 # 2 kinds of buckets:

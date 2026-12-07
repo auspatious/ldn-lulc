@@ -1,14 +1,12 @@
 import io
 import logging
 from functools import partial
-from typing import Annotated, Literal
+from typing import Literal
 from urllib.request import urlopen
 
 import numpy as np
 import pandas as pd
-import typer
 import xarray as xr
-from dask.distributed import Client as DaskClient
 from dep_tools.loaders import OdcLoader
 from dep_tools.namers import GenericItemPath
 from dep_tools.processors import Processor
@@ -21,18 +19,17 @@ from rustac import search_sync
 from sklearn.ensemble import RandomForestClassifier
 
 from ldn.aws import configure_s3_access_profile
+from ldn.features import FOCAL_PAD, crop_to_geobox, make_features
 from ldn.grids import get_gridspec
-from ldn.pipeline import AwsStacTask, build_pipeline_components
-from ldn.raster import FOCAL_PAD, GEOMAD_BANDS, crop_to_geobox, make_features
+from ldn.pipeline import AwsStacTask, build_pipeline_components, run_task, task_geobox
 from ldn.stac import MODEL_NAME, add_lulc_stac_metadata, lulc_thumbnail
 from ldn.utils import (
+    GEOMAD_BANDS,
     GEOMAD_DATASET_ID,
     GEOMAD_VERSION,
     LULC_DATASET_ID,
-    LULC_NODATA,
     LULC_VERSION,
     MODEL_VERSION,
-    SENSOR,
     SOURCE_COOP_PREFIX_LULC,
     LdnError,
     get_pathstyle_url_base,
@@ -397,77 +394,34 @@ DEFAULT_MODEL_PATH = (
 
 
 def run_classify_task(
-    tile_id: Annotated[str, typer.Option(help="Tile ID to classify LULC for, e.g. '136_142'.")],
-    year: Annotated[str, typer.Option(help="Year to classify LULC for.")],
-    region: Annotated[
-        Literal["pacific", "non-pacific"],
-        typer.Option(help="Region tile belongs to. Can be 'pacific' or 'non-pacific'."),
-    ],
-    single_region_geomad: Annotated[
-        bool,
-        typer.Option(
-            help="Whether to read GeoMAD from the owner's single region index (e.g. 'dep_ls_geomad') "
-            "or the many-region index (e.g. 'ls_geomad', as on Source.Coop).",
-        ),
-    ],
-    geomad_bucket: Annotated[str, typer.Option(help="S3 bucket for GeoMAD data.")],
-    output_bucket: Annotated[str, typer.Option(help="S3 bucket to write LULC data to.")],
-    version: Annotated[
-        str, typer.Option(help=f"Version of training data to output e.g. '{LULC_VERSION}'.")
-    ] = LULC_VERSION,
-    geomad_version: Annotated[
-        str, typer.Option(help=f"Version of the GeoMAD data to use e.g. '{GEOMAD_VERSION}'.")
-    ] = GEOMAD_VERSION,
-    product_owner: Annotated[str | None, typer.Option(help="Override the region-derived owner prefix.")] = None,
-    model_path: Annotated[str, typer.Option(help="Model to use for LULC classification.")] = DEFAULT_MODEL_PATH,
-    decimated: Annotated[bool, typer.Option(help="Lower resolution data for faster processing/testing.")] = False,
-    integration_test: Annotated[
-        bool, typer.Option(help="Integration test mode: use decimated data for faster processing.")
-    ] = False,
-    overwrite: Annotated[bool, typer.Option(help="Whether to overwrite existing LULC classification.")] = False,
-    probability_threshold: Annotated[
-        float,
-        typer.Option(
-            help="Probability threshold (0-100) for classifying a pixel as the target class. "
-            "Higher values mean only pixels with higher predicted probability will be classified as the target class.",
-        ),
-    ] = 30.0,
-    nodata_value: Annotated[
-        int, typer.Option(help="Value to use for NoData pixels in the output. Must be an integer between 0 and 255.")
-    ] = LULC_NODATA,
-    memory_limit: Annotated[str, typer.Option(help="Per-worker Dask memory limit.")] = "10GB",
-    n_workers: Annotated[int, typer.Option(help="Number of Dask workers.")] = 2,
-    threads_per_worker: Annotated[int, typer.Option(help="Threads per Dask worker.")] = 4,
-    xy_chunk_size: Annotated[
-        int,
-        typer.Option(
-            help="Chunk size in pixels for x and y dimensions. Larger chunk sizes may be faster but use more memory."
-        ),
-    ] = 1024,
-    sensor: Annotated[str, typer.Option(help="Sensor to use for LULC classification. Defaults to 'ls'.")] = SENSOR,
-    collection_url_root: Annotated[
-        str | None,
-        typer.Option(
-            help="Override the default collection URL root"
-            " e.g for a STAC API like 'https://stac.digitalearthpacific.org/collections'"
-        ),
-    ] = None,
-    gap_fill_years: Annotated[
-        int,
-        typer.Option(
-            help="Fill nodata pixels from the nearest year with data, up to this many years either side. "
-            "The year before wins a tie with the year after. 0 disables."
-        ),
-    ] = 2,
+    tile_id: str,
+    year: str,
+    region: Literal["pacific", "non-pacific"],
+    single_region_geomad: bool,
+    geomad_bucket: str,
+    output_bucket: str,
+    version: str,
+    geomad_version: str,
+    product_owner: str | None,
+    model_path: str,
+    decimated: bool,
+    integration_test: bool,
+    overwrite: bool,
+    probability_threshold: float,
+    nodata_value: int,
+    memory_limit: str,
+    n_workers: int,
+    threads_per_worker: int,
+    xy_chunk_size: int,
+    sensor: str,
+    collection_url_root: str | None,
+    gap_fill_years: int,
 ) -> None:
     """Run LULC prediction for a single tile and year, writing results to S3.
 
     GeoMAD is loaded straight onto the tile geobox, which is the GeoMAD item's native grid, so no reprojection is
     needed and antimeridian-crossing tiles load correctly.
     """
-    if not 2000 <= int(year) <= 2025:
-        raise LdnError("Year must be between 2000 and 2025.")
-
     logger.info(f"Starting processing. Tile ID: {tile_id}, Year: {year}, Region: {region}, Version: {version}.")
     logger.info(
         f"Dask config: n_workers={n_workers}, threads_per_worker={threads_per_worker}, "
@@ -485,20 +439,9 @@ def run_classify_task(
 
     tile_id_tuple = parse_tile_id(tile_id)
 
-    logger.info("Getting gridspec and geobox for tile")
-    grid = get_gridspec(region)
-    geobox = grid.tile_geobox(tile_id_tuple)
-
-    if decimated:
-        logger.warning("Warning, using decimated (low resolution) for testing purposes.")
-        geobox = geobox.zoom_out(10)
-
+    geobox = task_geobox(region, tile_id_tuple, decimated, integration_test)
     if integration_test:
-        logger.warning("Integration test mode: using 5x5 pixel geobox for very fast processing.")
-        geobox = geobox[0:5, 0:5]
-        n_workers = 1
-        threads_per_worker = 1
-        memory_limit = "1GB"
+        n_workers, threads_per_worker, memory_limit = 1, 1, "1GB"
 
     configure_s3_access_profile()  # Access must be configured here for Dask.
 
@@ -555,31 +498,19 @@ def run_classify_task(
         gap_fill_years=gap_fill_years,
     )
 
-    try:
-        with DaskClient(
-            n_workers=n_workers,
-            threads_per_worker=threads_per_worker,
-            memory_limit=memory_limit,
-        ):
-            paths = AwsStacTask(
-                itempath=itempath,
-                id=tile_id_tuple,
-                area=geobox,
-                searcher=searcher,
-                loader=loader,
-                processor=processor,
-                update_item=partial(add_lulc_stac_metadata, model_path=model_path, nodata_value=nodata_value),
-                used_items=processor.used_items,
-                logger=logger,
-                writer=writer,
-                stac_creator=stac_creator,
-                collection=source_coop_collection(sensor, LULC_DATASET_ID) if _is_source_coop else None,
-                thumbnail=lulc_thumbnail,
-            ).run()
-            logger.info(
-                f"Completed processing. Wrote {len(paths)} files to {itempath.stac_path(tile_id_tuple, absolute=True)}"
-            )
-
-    except Exception:
-        logger.exception("Failed to process with error")
-        raise  # let it exit 1 naturally with full traceback
+    task = AwsStacTask(
+        itempath=itempath,
+        id=tile_id_tuple,
+        area=geobox,
+        searcher=searcher,
+        loader=loader,
+        processor=processor,
+        update_item=partial(add_lulc_stac_metadata, model_path=model_path, nodata_value=nodata_value),
+        used_items=processor.used_items,
+        logger=logger,
+        writer=writer,
+        stac_creator=stac_creator,
+        collection=source_coop_collection(sensor, LULC_DATASET_ID) if _is_source_coop else None,
+        thumbnail=lulc_thumbnail,
+    )
+    run_task(task, n_workers, threads_per_worker, memory_limit)

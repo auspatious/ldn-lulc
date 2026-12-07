@@ -18,7 +18,7 @@ TILE_ARGS = ["--tile-id", "066_022", "--year", "2020", "--region", "pacific"]
         (["print-tasks", "--years", "2020"], "--bucket"),
         (["stac", "index", "--dataset", "geomad", "--no-single-region"], "--bucket"),
         (["stac", "create-collection", "--dataset", "geomad", "--no-single-region"], "--bucket"),
-        (["geomad", "run", *TILE_ARGS, "--version", "test"], "--bucket"),
+        (["geomad", "run", *TILE_ARGS], "--output-bucket"),
         (["lulc", "run", *TILE_ARGS, "--no-single-region-geomad", "--output-bucket", "b"], "--geomad-bucket"),
         (["lulc", "run", *TILE_ARGS, "--no-single-region-geomad", "--geomad-bucket", "b"], "--output-bucket"),
         (
@@ -33,6 +33,15 @@ def test_buckets_are_required(args, option):
 
     assert result.exit_code == 2
     assert f"Missing option '{option}'" in result.output
+
+
+@pytest.mark.parametrize("command", [["geomad", "run"], ["lulc", "run"], ["training", "generate-training-data"]])
+def test_year_must_be_covered(command):
+    """Years outside the products' 2000 to 2025 are refused before anything runs."""
+    result = runner.invoke(app, [*command, "--tile-id", "066_022", "--year", "1999", "--region", "pacific"])
+
+    assert result.exit_code == 2
+    assert "Must be from 2000 to 2025" in result.output
 
 
 def test_cli_help_works_without_aws_credentials():
@@ -79,9 +88,9 @@ class TestPrintTasks:
     )
     def test_skips_existing(self, tmp_path, monkeypatch, args, bucket, existing_key):
         """Only the tile and year whose STAC item exists (at a key written out here, not built by ldn) is skipped."""
-        monkeypatch.setattr("ldn.cli.s3_store", lambda *_, **__: LocalStore(tmp_path / bucket))
+        monkeypatch.setattr("ldn.tasks.s3_store", lambda *_, **__: LocalStore(tmp_path / bucket))
         monkeypatch.setattr(
-            "ldn.cli.get_grid_tiles", lambda format, grids, overwrite: [((66, 22), grids), ((67, 22), grids)]
+            "ldn.tasks.get_grid_tiles", lambda format, grids, overwrite: [((66, 22), grids), ((67, 22), grids)]
         )
         (tmp_path / bucket / existing_key).parent.mkdir(parents=True)
         (tmp_path / bucket / existing_key).write_text("{}")
@@ -98,7 +107,7 @@ class TestPrintTasks:
 
     def test_overwrite_lists_every_task_without_checking(self, monkeypatch):
         """--overwrite doesn't read the bucket."""
-        monkeypatch.setattr("ldn.cli.get_grid_tiles", lambda format, grids, overwrite: [((66, 22), grids)])
+        monkeypatch.setattr("ldn.tasks.get_grid_tiles", lambda format, grids, overwrite: [((66, 22), grids)])
 
         result = runner.invoke(app, ["print-tasks", "--years", "2020", "--bucket", "b", "--overwrite"])
 

@@ -3,30 +3,21 @@ import logging
 import sys
 from typing import Annotated, Literal
 
-import obstore
 import typer
-from dep_tools.aws import s3_store
 
 from ldn import get_version
 from ldn.cli_geomad import geomad_app
-from ldn.cli_grid import cli_grid_app
+from ldn.cli_options import Dataset, GeomadVersion, LulcVersion, ProductOwner, Sensor
+from ldn.cli_grid import grid_app
+from ldn.cli_lulc import lulc_app
 from ldn.cli_stac import stac_app
-from ldn.grids import get_grid_tiles
-from ldn.lulc import run_classify_task
-from ldn.pipeline import PrefixedS3ItemPath
-from ldn.training_data import cli_training_app
+from ldn.cli_training import training_app
+from ldn.tasks import make_tasks
 from ldn.utils import (
-    BUCKET_REGION,
     GEOMAD_VERSION,
     LULC_VERSION,
     SENSOR,
-    dataset_prefix,
-    get_public_url_base,
-    is_bucket_source_coop,
-    owner_for_region,
-    parse_tile_id,
     parse_years,
-    source_coop_prefix,
     version_for_dataset,
 )
 
@@ -45,11 +36,9 @@ logging.basicConfig(
 logging.getLogger("ldn").setLevel(logging.INFO)  # Our logging level.
 
 # Add the subcommands
-app.add_typer(cli_grid_app, name="grid", help="Commands for working with the ODC Geo Grid.")
-classify_app = typer.Typer()
-classify_app.command("run")(run_classify_task)
-app.add_typer(classify_app, name="lulc", help="Commands for LULC classification.")
-app.add_typer(cli_training_app, name="training", help="Commands for generating training data.")
+app.add_typer(grid_app, name="grid", help="Commands for working with the ODC Geo Grid.")
+app.add_typer(lulc_app, name="lulc", help="Commands for LULC classification.")
+app.add_typer(training_app, name="training", help="Commands for generating training data.")
 app.add_typer(geomad_app, name="geomad", help="Commands for working with GeoMAD.")
 app.add_typer(stac_app, name="stac", help="Commands for making STAC collections and STAC-Geoparquet indexes.")
 
@@ -65,145 +54,24 @@ def version() -> None:
     return
 
 
-def _find_stac_items(bucket: str, prefix: str) -> set[str]:
-    """Keys of the STAC items under a prefix in the bucket.
-
-    Args:
-        bucket: S3 bucket name.
-        prefix: Key prefix to search under.
-
-    Returns:
-        S3 keys (no bucket) ending in .stac-item.json.
-    """
-    store = s3_store(bucket, BUCKET_REGION)
-    return {
-        meta["path"]
-        for batch in obstore.list(store, prefix)
-        for meta in batch
-        if meta["path"].endswith(".stac-item.json")
-    }
-
-
-# _find_existing_tasks should be updated to use the same read logic for all buckets (with auth).
-def _find_existing_tasks(
-    input_tasks: list[dict],
-    version: str,
-    dataset_id: Literal["geomad", "lulc"],
-    bucket: str,
-    product_owner: str | None,
-    sensor: str,
-):
-    """Check which tasks already have outputs using S3 listing.
-
-    Lists all STAC items under each (bucket, owner) prefix and returns
-    a set of (id, year) tuples for tasks whose output already exists.
-    """
-    region_owners: set[str] = set()
-    if product_owner:
-        logger.info(f"Using product owner override: {product_owner}")
-        region_owners.add(product_owner)
-    else:
-        logger.info("No product owner override, deriving owner from input task region/s.")
-        for task in input_tasks:
-            r = task["region"]
-            region_owners.add(owner_for_region(r, product_owner))
-
-    _is_bucket_source_coop = is_bucket_source_coop(bucket)
-    sc_prefix = source_coop_prefix(dataset_id) if _is_bucket_source_coop else None
-
-    # List all STAC items under each region prefix
-    existing_keys: dict[str, set[str]] = {}
-    for region_owner in region_owners:
-        # TODO: Use build_prefix() here.
-        s3_prefix = f"{dataset_prefix(region_owner, sensor, dataset_id)}/{version}/"
-        if _is_bucket_source_coop and sc_prefix:
-            s3_prefix = f"{sc_prefix}/{s3_prefix}"
-        logger.info(f"For region {region_owner}, finding STAC items under prefix: {s3_prefix}")
-        existing_keys[f"{bucket}/{region_owner}"] = _find_stac_items(bucket, s3_prefix)
-
-    total_existing = sum(len(v) for v in existing_keys.values())
-    logger.info(
-        f"Found {total_existing} existing STAC items in S3 (this value may be more than how many are going to be "
-        f"processed because of input parameters to print-tasks)."
-    )
-
-    # Check each task against the set
-    existing_tasks: set[tuple[str, str]] = set()
-    for task in input_tasks:
-        tile_id_tuple = parse_tile_id(task["id"])
-        r = task["region"]
-        owner = owner_for_region(r, product_owner)
-        full_path_prefix = get_public_url_base(bucket)
-
-        itempath = PrefixedS3ItemPath(
-            key_prefix=sc_prefix if _is_bucket_source_coop else None,
-            prefix=owner,
-            bucket=bucket,
-            sensor=SENSOR,
-            dataset_id=dataset_id,
-            version=version,
-            time=str(task["year"]),
-            full_path_prefix=full_path_prefix,
-        )
-        stac_key = itempath.stac_path(tile_id_tuple, absolute=False)
-
-        lookup_key = f"{bucket}/{owner}"
-        if stac_key in existing_keys.get(lookup_key, set()):
-            existing_tasks.add((task["id"], task["year"]))
-
-    return existing_tasks
-
-
 @app.command()
 def print_tasks(
-    years: Annotated[str, typer.Option()],
+    years: Annotated[str, typer.Option(help="Years, e.g. '2020', '2020,2021' or '2000-2025'.")],
     bucket: Annotated[str, typer.Option(help="S3 bucket to check for existing outputs.")],
-    region: Annotated[Literal["all", "pacific", "non-pacific"], typer.Option()] = "all",
-    dataset: Annotated[Literal["geomad", "lulc"], typer.Option(help="Dataset name.")] = "geomad",
-    geomad_version: Annotated[str, typer.Option(help="Version string for GeoMAD dataset.")] = GEOMAD_VERSION,
-    lulc_version: Annotated[str, typer.Option(help="Version string for LULC dataset.")] = LULC_VERSION,
-    product_owner: Annotated[str | None, typer.Option(help="Override the region-derived owner prefix.")] = None,
-    overwrite: Annotated[bool, typer.Option(help="If true, skip filtering existing outputs.")] = False,
-    sensor: Annotated[str, typer.Option(help="Sensor name, e.g. 'ls' for Landsat.")] = SENSOR,
+    region: Annotated[Literal["all", "pacific", "non-pacific"], typer.Option(help="Grid region, or 'all'.")] = "all",
+    dataset: Dataset = "geomad",
+    geomad_version: GeomadVersion = GEOMAD_VERSION,
+    lulc_version: LulcVersion = LULC_VERSION,
+    product_owner: ProductOwner = None,
+    overwrite: Annotated[bool, typer.Option(help="List every task, without checking for existing outputs.")] = False,
+    sensor: Sensor = SENSOR,
 ) -> None:
     """Print tasks for given years, optionally filtering out those with existing outputs."""
-    logger.info(f"Generating tasks for years: {years} and region: {region}")
-    years_list = parse_years(years)
-    tiles = get_grid_tiles(format="list", grids=region, overwrite=False)
-    logger.info(f"Number of tasks: {len(years_list) * len(tiles)} (years: {len(years_list)}, tiles: {len(tiles)})")
-
-    input_tasks = []
-    for year in years_list:
-        for tile in tiles:
-            input_tasks.append(
-                {
-                    "id": "_".join(str(i) for i in tile[0]),
-                    "year": year,
-                    "region": tile[1],
-                }
-            )
-
-    # Filter out tasks whose output already exists in S3
-    if not overwrite:
-        version = version_for_dataset(dataset, geomad_version, lulc_version)
-        existing = _find_existing_tasks(
-            input_tasks,
-            version,
-            dataset,
-            bucket,
-            product_owner,
-            sensor,
-        )
-        before_count = len(input_tasks)
-        input_tasks = [t for t in input_tasks if (t["id"], t["year"]) not in existing]
-        logger.info(f"Filtered: {before_count - len(input_tasks)} already exist, {len(input_tasks)} remaining.")
-    else:
-        logger.info("Overwrite enabled, skipping existence check.")
-
+    version = version_for_dataset(dataset, geomad_version, lulc_version)
+    input_tasks = make_tasks(parse_years(years), bucket, region, dataset, version, product_owner, overwrite, sensor)
     tasks_json_str = json.dumps(input_tasks, separators=(",", ":"))
     sys.stdout.write(tasks_json_str)
     logger.info(f"{len(input_tasks)} tasks output for years: {years} and region: {region}.")
-    return
 
 
 if __name__ == "__main__":

@@ -78,7 +78,7 @@ geomad-test-dep-staging:
 				--version 0-3-1-test \
 				--collection-url-root="https://stac.staging.digitalearthpacific.io/collections" \
 				--decimated \
-				--bucket $(DEP_STAGING_BUCKET) \
+				--output-bucket $(DEP_STAGING_BUCKET) \
 				--no-overwrite; \
 		done; \
 	done;
@@ -236,7 +236,7 @@ E2E_MODEL = --model-path $(CURDIR)/ldn/models/0-2-2/lulc_random_forest_model.job
 
 # Needs AWS_PROFILE set to a DEP staging SSO profile. DEP buckets only hold the Pacific.
 e2e-dep-staging:
-	ldn geomad run $(E2E_PACIFIC) --bucket $(DEP_STAGING_BUCKET)
+	ldn geomad run $(E2E_PACIFIC) --output-bucket $(DEP_STAGING_BUCKET)
 	ldn stac index --dataset geomad --geomad-version $(E2E_VERSION) \
 		--single-region --product-owner dep --bucket $(DEP_STAGING_BUCKET)
 	ldn lulc run $(E2E_PACIFIC) $(E2E_MODEL) --geomad-version $(E2E_VERSION) \
@@ -251,8 +251,8 @@ e2e-dep-staging-clean:
 # Needs AWS_PROFILE set to a SourceCoopDataWriter SSO profile. This writes to the public production bucket.
 # One tile per region, because the index needs items in both.
 e2e-source-coop:
-	ldn geomad run $(E2E_PACIFIC) --bucket $(SOURCE_COOP_BUCKET)
-	ldn geomad run $(E2E_NON_PACIFIC) --bucket $(SOURCE_COOP_BUCKET)
+	ldn geomad run $(E2E_PACIFIC) --output-bucket $(SOURCE_COOP_BUCKET)
+	ldn geomad run $(E2E_NON_PACIFIC) --output-bucket $(SOURCE_COOP_BUCKET)
 	ldn stac index --dataset geomad --geomad-version $(E2E_VERSION) \
 		--no-single-region --bucket $(SOURCE_COOP_BUCKET)
 	ldn lulc run $(E2E_PACIFIC) $(E2E_MODEL) --geomad-version $(E2E_VERSION) \

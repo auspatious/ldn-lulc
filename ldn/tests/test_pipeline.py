@@ -4,11 +4,22 @@ from unittest.mock import patch
 
 import pytest
 import xarray as xr
+from dask.distributed import KilledWorker
+from dep_tools.exceptions import EmptyCollectionError
 from odc.geo.geobox import GeoBox
 from pyproj import Transformer
 from pystac import Asset, Item, ItemCollection
 
-from ldn.pipeline import AwsStacTask, PrefixedS3ItemPath, build_pipeline_components
+from ldn.pipeline import (
+    EXIT_OOM,
+    EXIT_SKIP,
+    AwsStacTask,
+    PrefixedS3ItemPath,
+    SkipTask,
+    build_pipeline_components,
+    run_task,
+    task_geobox,
+)
 from ldn.stac import visualisation_link
 from ldn.utils import LdnError
 
@@ -162,3 +173,38 @@ def test_aws_stac_task_run():
     assert item.get_single_link("related").href == visualisation_link().href
     assert item.properties["updated"]
     assert item.assets["thumbnail"].href == "thumbnail.png"
+
+
+@pytest.mark.parametrize(
+    "error,exit_code",
+    [(EmptyCollectionError(), EXIT_SKIP), (SkipTask("few scenes"), EXIT_SKIP), (KilledWorker("k", None, 3), EXIT_OOM)],
+)
+def test_run_task_exit_codes(error, exit_code):
+    """Skips and killed workers exit with the codes the workflows act on."""
+
+    def fail():
+        """Raise the error the task would."""
+        raise error
+
+    with patch("ldn.pipeline.DaskClient"), pytest.raises(SystemExit) as exit:
+        run_task(SimpleNamespace(run=fail), 1, 1, "1GB")
+    assert exit.value.code == exit_code
+
+
+def test_run_task_raises_other_errors():
+    """Other errors aren't caught, so they exit 1 with their traceback."""
+
+    def fail():
+        """Raise an unexpected error."""
+        raise ValueError("bad")
+
+    with patch("ldn.pipeline.DaskClient"), pytest.raises(ValueError, match="bad"):
+        run_task(SimpleNamespace(run=fail), 1, 1, "1GB")
+
+
+@pytest.mark.parametrize(
+    "decimated,integration_test,shape", [(False, False, (3200, 3200)), (True, False, (320, 320)), (False, True, (5, 5))]
+)
+def test_task_geobox(decimated, integration_test, shape):
+    """The full tile, 10 times coarser when decimated, or a 5 x 5 corner for integration tests."""
+    assert task_geobox("pacific", (66, 22), decimated, integration_test).shape == shape
