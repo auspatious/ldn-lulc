@@ -20,10 +20,9 @@ SOURCE_COOP_BUCKET ?= us-west-2.opendata.source.coop
 
 echo-env:
 	@echo "AWS_PROFILE=$(AWS_PROFILE)"
-# TODO: Add these for processing:
-# 	@echo "IMAGE_TAG=$(IMAGE_TAG)"
-# 	@echo "COMMIT=$(COMMIT)"
-# 	@echo "IMAGE_REPO=$(IMAGE_REPO)"
+	@echo "IMAGE_TAG=$(IMAGE_TAG)"
+	@echo "COMMIT=$(COMMIT)"
+	@echo "IMAGE_REPO=$(IMAGE_REPO)"
 
 aws-login:
 	unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_DEFAULT_REGION AWS_ENDPOINT_URL && \
