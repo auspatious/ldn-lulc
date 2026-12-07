@@ -74,17 +74,12 @@ class TestPrintTasks:
                 f"ci_ls_geomad/{GEOMAD_VERSION}/066/022/2020/ci_ls_geomad_066_022_2020.stac-item.json",
             ),
             (
-                ["--region", "non-pacific", "--bucket", "dep-public-staging", "--product-owner", "override"],
-                "dep-public-staging",
-                f"override_ls_geomad/{GEOMAD_VERSION}/066/022/2020/override_ls_geomad_066_022_2020.stac-item.json",
-            ),
-            (
                 ["--region", "pacific", "--bucket", "dep-public-staging", "--dataset", "lulc"],
                 "dep-public-staging",
                 f"dep_ls_lulc/{LULC_VERSION}/066/022/2020/dep_ls_lulc_066_022_2020.stac-item.json",
             ),
         ],
-        ids=["source coop", "dep", "non-pacific owner", "owner override", "lulc"],
+        ids=["source coop", "dep", "non-pacific owner", "lulc"],
     )
     def test_skips_existing(self, tmp_path, monkeypatch, args, bucket, existing_key):
         """Only the tile and year whose STAC item exists (at a key written out here, not built by ldn) is skipped."""

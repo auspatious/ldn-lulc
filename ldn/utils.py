@@ -149,16 +149,8 @@ def is_bucket_source_coop(bucket: str) -> bool:
     return bucket.endswith("source.coop")
 
 
-def owner_for_region(
-    region: Literal["pacific", "non-pacific"],
-    product_owner: str | None = None,
-) -> str:
-    """Return the short owner prefix for a given region (e.g. 'dep' or 'ci').
-
-    If product_owner is set, it overrides the region-based lookup.
-    """
-    if product_owner is not None:
-        return product_owner
+def owner_for_region(region: Literal["pacific", "non-pacific"]) -> str:
+    """The region's owner prefix, which starts its folders and item IDs: 'dep' for the Pacific, 'ci' otherwise."""
     return PACIFIC_OWNER if region == "pacific" else NON_PACIFIC_OWNER
 
 
@@ -301,15 +293,13 @@ def load_stac_geoparquet_features(bucket: str, prefix: str) -> ItemCollection:
     return ItemCollection(features)
 
 
-def build_prefix(
-    bucket: str, product_owner: str | None, sensor: str, dataset: Literal["geomad", "lulc"], version: str
-) -> str:
+def build_prefix(bucket: str, owner: str | None, sensor: str, dataset: Literal["geomad", "lulc"], version: str) -> str:
     """S3 key prefix (no bucket, no filename).
 
     e.g. dep_ls_geomad/0-3-0
          auspatious/geomad-sids/ls_geomad/0-3-0   (Source.Coop)
     """
-    prefix = f"{dataset_prefix(product_owner, sensor, dataset)}/{version}"
+    prefix = f"{dataset_prefix(owner, sensor, dataset)}/{version}"
     if is_bucket_source_coop(bucket):
         prefix = f"{source_coop_prefix(dataset)}/{prefix}"
     return prefix

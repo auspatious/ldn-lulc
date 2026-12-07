@@ -368,7 +368,6 @@ def run_geomad_task(
     version: str,
     region: Literal["pacific", "non-pacific"],
     output_bucket: str,
-    product_owner: str | None,
     overwrite: bool,
     decimated: bool,
     integration_test: bool,
@@ -445,7 +444,7 @@ def run_geomad_task(
 
     geobox = task_geobox(region, tile_id_tuple, decimated, integration_test)
     # GeoMAD output is always written under an owner prefix (e.g. 'dep_ls_geomad').
-    owner = owner_for_region(region, product_owner)
+    owner = owner_for_region(region)
 
     if integration_test:
         search_kwargs["max_items"] = 4  # Only need 3 but these get merged on solar day.

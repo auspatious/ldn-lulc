@@ -7,7 +7,7 @@ import typer
 
 from ldn import get_version
 from ldn.cli_geomad import geomad_app
-from ldn.cli_options import Dataset, GeomadVersion, LulcVersion, ProductOwner, Sensor
+from ldn.cli_options import Dataset, GeomadVersion, LulcVersion, Sensor
 from ldn.cli_grid import grid_app
 from ldn.cli_lulc import lulc_app
 from ldn.cli_stac import stac_app
@@ -62,13 +62,12 @@ def print_tasks(
     dataset: Dataset = "geomad",
     geomad_version: GeomadVersion = GEOMAD_VERSION,
     lulc_version: LulcVersion = LULC_VERSION,
-    product_owner: ProductOwner = None,
     overwrite: Annotated[bool, typer.Option(help="List every task, without checking for existing outputs.")] = False,
     sensor: Sensor = SENSOR,
 ) -> None:
     """Print tasks for given years, optionally filtering out those with existing outputs."""
     version = version_for_dataset(dataset, geomad_version, lulc_version)
-    input_tasks = make_tasks(parse_years(years), bucket, region, dataset, version, product_owner, overwrite, sensor)
+    input_tasks = make_tasks(parse_years(years), bucket, region, dataset, version, overwrite, sensor)
     tasks_json_str = json.dumps(input_tasks, separators=(",", ":"))
     sys.stdout.write(tasks_json_str)
     logger.info(f"{len(input_tasks)} tasks output for years: {years} and region: {region}.")

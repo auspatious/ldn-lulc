@@ -397,7 +397,6 @@ def run_classify_task(
     output_bucket: str,
     version: str,
     geomad_version: str,
-    product_owner: str | None,
     model_path: str,
     decimated: bool,
     integration_test: bool,
@@ -443,7 +442,7 @@ def run_classify_task(
     _is_source_coop = is_bucket_source_coop(output_bucket)
     collection_url_root = collection_url_root or f"{product_url(output_bucket, LULC_DATASET_ID)}/collections"
 
-    owner = owner_for_region(region, product_owner)
+    owner = owner_for_region(region)
 
     components = build_pipeline_components(
         tile_id_tuple,
