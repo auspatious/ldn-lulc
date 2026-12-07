@@ -39,7 +39,7 @@ Each item records its provenance, so it describes itself without a collection:
 - Links:
   - `derived_from` to each input item that was used. For GeoMAD, these are the Landsat scenes. For LULC, these are the
     GeoMAD items of the tile and its neighbours, for the year and for each year used to fill gaps.
-  - The LULC model.
+  - LULC only: `derived_from` to the model's STAC item, when the model is public (not a local `--model-path`).
   - The [visualisation](https://auspatious.github.io/ldn-lulc).
 - LULC only: the [classification extension](https://github.com/stac-extensions/classification) on the `classification`
   asset describes each class (value, name, title, colour and nodata). The title of each `probability_{class value}`

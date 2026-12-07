@@ -42,6 +42,7 @@ from ldn.utils import (
     LULC_DATASET_ID,
     LULC_NODATA,
     LULC_VERSION,
+    MODEL_VERSION,
     SENSOR,
     SOURCE_COOP_PREFIX_LULC,
     LdnError,
@@ -409,24 +410,27 @@ def _set_stac_properties(ds: xr.Dataset, year: str) -> xr.Dataset:
 
 
 def _add_lulc_stac_metadata(item: Item, model_path: str, nodata_value: int) -> None:
-    """Link the model used and describe the classification classes of a LULC STAC item, in place.
+    """Link the model's STAC item and describe the classification classes of a LULC STAC item, in place.
 
     Args:
         item: LULC STAC item.
         model_path: Path or URL to the model used for classification, e.g.
-            ".../models/0-2-0/lulc_random_forest_model.joblib".
+            ".../models/0-2-2/lulc_random_forest_model.joblib". Its STAC item is next to it (see model_stac_item).
         nodata_value: Integer nodata value of the classification band.
     """
-    # Models are stored under models/{MODEL_VERSION}/, so the version is in the path.
+    # Models are stored under models/{version}/, so the version is in the path. A local model has no public STAC item.
     version = re.search(r"/models/([^/]+)/", model_path)
-    # TODO: Publish a STAC item for the model (e.g. with the MLM extension) and link to it with derived_from instead.
-    item.add_link(
-        Link(
-            rel="related",
-            target=model_path,
-            title=f"LULC classification model {version.group(1)}" if version else "LULC classification model",
+    if model_path.startswith("https://") and version:
+        item.add_link(
+            Link(
+                rel="derived_from",
+                target=f"{model_path.rsplit('/', 1)[0]}/{model_item_id(version.group(1))}.stac-item.json",
+                media_type=MediaType.JSON,
+                title=f"LULC classification model {version.group(1)}",
+            )
         )
-    )
+    else:
+        logger.warning(f"Not linking the model from the STAC item, because {model_path} has no public STAC item.")
     ClassificationExtension.ext(item.assets["classification"], add_if_missing=True).classes = stac_classes(nodata_value)
 
 
@@ -496,9 +500,10 @@ def model_stac_item(model: RandomForestClassifier, bucket: str, version: str, me
     return item
 
 
+# The latest model, on DEP staging until it's published to Source.Coop.
+_MODEL_BUCKET = "dep-public-staging"
 DEFAULT_MODEL_PATH = (
-    "https://dep-public-staging.s3.us-west-2.amazonaws.com/"
-    "dep_ls_lulc/models/0-1-1/2020/lulc_random_forest_model_2020.joblib"
+    f"{get_pathstyle_url_base(_MODEL_BUCKET)}/{model_key(_MODEL_BUCKET, MODEL_VERSION, f'{MODEL_NAME}.joblib')}"
 )
 
 

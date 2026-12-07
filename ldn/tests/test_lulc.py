@@ -192,16 +192,24 @@ class TestDoPredictionFeatureCheck:
             do_prediction(self._features(*names), model, 0, 255)
 
 
-def test_add_lulc_stac_metadata():
-    """Model link and classification classes are added, with nodata using the output nodata value."""
+@pytest.mark.parametrize(
+    "model_path,model_links",
+    [
+        (
+            "https://example.com/dep_ls_lulc/models/0-2-2/lulc_random_forest_model.joblib",
+            ["https://example.com/dep_ls_lulc/models/0-2-2/lulc_random_forest_model_0-2-2.stac-item.json"],
+        ),
+        # A local model has no public STAC item to link to.
+        ("/home/me/ldn/models/0-2-2/lulc_random_forest_model.joblib", []),
+    ],
+)
+def test_add_lulc_stac_metadata(model_path, model_links):
+    """The model's STAC item is linked, and the classes are added with nodata using the output nodata value."""
     item = Item(id="t", geometry=None, bbox=None, datetime=datetime(2020, 1, 1), properties={})
-    for name in ["classification", "probability_1", "probability_5"]:
-        item.add_asset(name, Asset(href=f"{name}.tif"))
-    model_path = "https://example.com/dep_ls_lulc/models/0-2-0/lulc_random_forest_model.joblib"
+    item.add_asset("classification", Asset(href="classification.tif"))
     _add_lulc_stac_metadata(item, model_path, nodata_value=0)
 
-    model_link = item.get_single_link("related")
-    assert (model_link.href, model_link.title) == (model_path, "LULC classification model 0-2-0")
+    assert [link.href for link in item.links if link.rel == "derived_from"] == model_links
     assert ClassificationExtension.get_schema_uri() in item.stac_extensions
     classes = {c.name: c for c in ClassificationExtension.ext(item.assets["classification"]).classes}
     assert len(classes) == 8
