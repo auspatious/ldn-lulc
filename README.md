@@ -517,8 +517,9 @@ Test against DEP staging first, and check the outputs open from their public URL
 
 ```bash
 make e2e-dep-staging
-make e2e-dep-staging-clean AWS_PROFILE=dep-staging-admin  # Delete the throwaway version (needs delete access).
-make e2e-source-coop  # Ask a Source.Coop admin to delete the throwaway version afterwards.
+make e2e-dep-staging-clean
+make e2e-source-coop
+make e2e-source-coop-clean
 ```
 
 Don't run `collection create` with a throwaway version: its key has no version, so it would overwrite the live
