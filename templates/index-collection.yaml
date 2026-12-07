@@ -5,8 +5,9 @@ metadata:
   namespace: argo
 spec:
   entrypoint: workflow-entrypoint
-  serviceAccountName: public-bucket-writer # DEP Staging
+  # serviceAccountName: public-bucket-writer # DEP Staging
   # serviceAccountName: open-data-bucket-writer # DEP Prod
+  serviceAccountName: data-writer-auspatious-source-coop # Source.Coop
   ttlStrategy:
     secondsAfterCompletion: 300
   podGC:
@@ -39,7 +40,7 @@ spec:
         value: "geomad"
         # value: "lulc"
       - name: geomad-version # Needed for both datasets because LULC depends on GeoMAD.
-        value: "0-3-0"
+        value: "0-2-1"
       - name: lulc-version # Only needed for LULC dataset.
         value: "0-3-0"
       - name: bucket
@@ -58,9 +59,9 @@ spec:
           - name: index-to-stac-geoparquet
             template: index-to-stac-geoparquet
 
-          - name: make-geomad-collection
+          - name: make-collection
             depends: index-to-stac-geoparquet.Succeeded
-            template: make-geomad-collection
+            template: make-collection
 
 
     - name: index-to-stac-geoparquet
@@ -85,7 +86,7 @@ spec:
           - --bucket
           - "{{ workflow.parameters.bucket }}"
 
-    - name: make-geomad-collection
+    - name: make-collection
       activeDeadlineSeconds: 900 # 15 mins
       container:
         image: "{{ workflow.parameters.image-name }}:{{ workflow.parameters.image-tag }}"

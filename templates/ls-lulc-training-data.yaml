@@ -5,8 +5,9 @@ metadata:
   namespace: argo
 spec:
   entrypoint: workflow-entrypoint
-  serviceAccountName: public-bucket-writer # DEP Staging
+  # serviceAccountName: public-bucket-writer # DEP Staging
   # serviceAccountName: open-data-bucket-writer # DEP Prod
+  serviceAccountName: data-writer-auspatious-source-coop # Source.Coop
   ttlStrategy:
     secondsAfterCompletion: 300
   podGC:
@@ -47,7 +48,8 @@ spec:
         value: "0-2-1"
       - name: output-bucket
         # value: "dep-public-staging" # DEP Staging
-        value: "us-west-2.opendata.source.coop" # DEP Staging
+        # value: "dep-public-data" # DEP Prod
+        value: "us-west-2.opendata.source.coop" # Source.Coop
       - name: overwrite
         value: "--no-overwrite" # Test data can't be overwritten. Bump TEST_DATA_VERSION instead.
   templates:
