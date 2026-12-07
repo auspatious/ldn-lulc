@@ -4,7 +4,6 @@ Loads the LULC products with data for the year, finds where at least 2 agree, ge
 extracts GeoMAD band values, and uploads the result to S3.
 """
 
-import io
 import logging
 from itertools import combinations
 from pathlib import Path
@@ -12,12 +11,13 @@ from typing import Literal
 
 import geopandas as gpd
 import numpy as np
+import obstore
 import pandas as pd
 import shapely
 import typer
 import xarray as xr
 from antimeridian import fix_multi_polygon, fix_polygon
-from dep_tools.aws import object_exists
+from dep_tools.aws import object_exists, s3_store
 from dep_tools.utils import bbox_across_180, search_across_180
 from odc.geo.geom import Geometry
 from odc.stac import load as stac_load
@@ -26,13 +26,13 @@ from pystac import ItemCollection
 from pystac.client import Client
 from scipy.ndimage import minimum_filter
 
-from ldn.aws import s3_client
 from ldn.grids import get_gadm, get_gridspec
 from ldn.lulc import GeomadSearcher
 from ldn.random_sampling import random_sampling
 from ldn.raster import FOCAL_FEATURES, FOCAL_PAD, crop_to_geobox, load_across_antimeridian, make_features
 from ldn.typology import cci_lc_map, io_map, world_cover_map
 from ldn.utils import (
+    BUCKET_REGION,
     CLASS_ATTR,
     GEOMAD_VERSION,
     LULC_DATASET_ID,
@@ -492,25 +492,14 @@ def remove_nan_samples(samples: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
 
 
 def _upload_dataframe_csv_to_s3(df, bucket: str, key: str):
-    """Upload a dataframe as CSV to S3 and return the S3 URI.
+    """Upload a dataframe as CSV to S3.
 
     Args:
         df: DataFrame to upload.
         bucket: S3 bucket name.
         key: Key path within the bucket.
-
-    Returns:
-        S3 URI of the uploaded file.
     """
-    csv_buffer = io.StringIO()
-    df.to_csv(csv_buffer, index=False)
-
-    s3_client.put_object(
-        Bucket=bucket,
-        Key=key,
-        Body=csv_buffer.getvalue(),
-        ContentType="text/csv",
-    )
+    obstore.put(s3_store(bucket, BUCKET_REGION, default_content_type="text/csv"), key, df.to_csv(index=False).encode())
     logger.info(f"Uploaded CSV to {get_public_url_base(bucket)}/{key}")
 
 

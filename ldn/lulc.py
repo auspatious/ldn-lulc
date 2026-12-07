@@ -25,7 +25,7 @@ from pystac.extensions.classification import ClassificationExtension
 from rustac import search_sync
 from sklearn.ensemble import RandomForestClassifier
 
-from ldn.aws import configure_s3_access_profile, s3_client
+from ldn.aws import configure_s3_access_profile
 from ldn.grids import get_gridspec
 from ldn.raster import (
     FOCAL_PAD,
@@ -630,7 +630,6 @@ def run_classify_task(
         SOURCE_COOP_PREFIX_LULC if _is_source_coop else None,
         overwrite,
         collection_url_root=collection_url_root,
-        s3_client=s3_client,
         sensor=sensor,
     )
     if components is None:

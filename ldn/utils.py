@@ -2,14 +2,12 @@ import logging
 import re
 from typing import Literal
 
+from dep_tools.aws import s3_store
 from dep_tools.grids import COUNTRIES_AND_CODES as DEP_COUNTRIES_AND_CODES
 from numpy import nan
 from pystac import ItemCollection
 from rustac import read_sync
-from rustac import store as rustac_store
 from xarray import full_like
-
-from ldn.aws import get_credential_provider
 
 logger = logging.getLogger(__name__)
 
@@ -299,9 +297,7 @@ def load_stac_geoparquet_features(bucket: str, prefix: str) -> ItemCollection:
     Returns:
         ItemCollection of STAC items.
     """
-    store = rustac_store.S3Store(bucket, credential_provider=get_credential_provider())
-
-    feature_collection = read_sync(prefix, store=store)
+    feature_collection = read_sync(prefix, store=s3_store(bucket, BUCKET_REGION))
     features = feature_collection.get("features", [])
     if not features:
         raise LdnError("No items found.")

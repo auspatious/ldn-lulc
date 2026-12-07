@@ -63,7 +63,6 @@ dev = [
     "mapclassify>=2.11.0,<3.0.0",
     "matplotlib>=3.11.2,<4.0.0",
     "matplotlib-scalebar>=0.9.0,<0.10.0",
-    "moto>=5.2.2,<6.0.0",
     "pre-commit>=4.7.0,<5.0.0",
     "pyproj>=3.7.2,<4.0.0",
     "pytest>=9.2.0,<10.0.0",

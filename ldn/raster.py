@@ -7,7 +7,7 @@ from typing import Literal
 import numpy as np
 import xarray as xr
 from affine import Affine
-from dep_tools.aws import BaseClient, object_exists
+from dep_tools.aws import object_exists
 from dep_tools.loaders import StacLoader
 from dep_tools.namers import S3ItemPath
 from dep_tools.processors import Processor
@@ -520,7 +520,6 @@ def build_pipeline_components(
     source_coop_prefix: str | None,
     overwrite: bool,
     collection_url_root: str,
-    s3_client: BaseClient,
     sensor: str,
 ) -> tuple[PrefixedS3ItemPath, StacCreator, AwsDsCogWriter] | None:
     """Build shared pipeline components for GeoMAD and classify tasks.
@@ -564,11 +563,7 @@ def build_pipeline_components(
         itempath=itempath,
         with_raster=True,
     )
-    writer = AwsDsCogWriter(
-        itempath,
-        write_multithreaded=True,
-        client=s3_client,
-    )
+    writer = AwsDsCogWriter(itempath, write_multithreaded=True)
 
     return itempath, stac_creator, writer
 

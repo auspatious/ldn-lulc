@@ -1,8 +1,8 @@
 import json
 from datetime import datetime
-from unittest.mock import MagicMock
 
 import pytest
+from obstore.store import LocalStore
 from pystac import Asset, Extent, Item, ItemCollection, SpatialExtent, TemporalExtent
 
 from ldn.cli_stac_collection import _run_create_collection, create_collection
@@ -39,13 +39,12 @@ def test_lulc_collection_classes_match_the_items():
     assert classes == item.assets["classification"].extra_fields["classification:classes"]
 
 
-def test_source_coop_collection_key_and_links(monkeypatch):
+def test_source_coop_collection_key_and_links(tmp_path, monkeypatch):
     """Source.Coop's collection is a static file in its product folder, which its self link and items point to. It
     links to the version's STAC-Geoparquet index and the model's STAC item."""
     item = Item("dep_ls_lulc_066_021_2020", None, [0, 0, 1, 1], datetime(2020, 6, 30), {})
     monkeypatch.setattr("ldn.cli_stac_collection.load_stac_geoparquet_features", lambda b, k: ItemCollection([item]))
-    puts = []
-    monkeypatch.setattr("ldn.cli_stac_collection.s3_client", MagicMock(put_object=lambda **kw: puts.append(kw)))
+    monkeypatch.setattr("ldn.cli_stac_collection.s3_store", lambda *_, **__: LocalStore(tmp_path))
 
     create_collection(
         dataset="lulc",
@@ -55,12 +54,12 @@ def test_source_coop_collection_key_and_links(monkeypatch):
         model_version="0-2-2",
     )
 
-    [put] = puts
-    assert put["Key"] == "auspatious/lulc-sids/ls_lulc/collection.json"
-    links = json.loads(put["Body"])["links"]
+    [path] = [p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*.json")]
+    assert path == "auspatious/lulc-sids/ls_lulc/collection.json"
+    links = json.loads((tmp_path / path).read_text())["links"]
     self_href = next(link["href"] for link in links if link["rel"] == "self")
     # Items link to the same URL (see AwsStacTask).
-    assert self_href == f"https://data.source.coop/{put['Key']}" == source_coop_collection("ls", "lulc")[1]
+    assert self_href == f"https://data.source.coop/{path}" == source_coop_collection("ls", "lulc")[1]
     assert [link["href"] for link in links if link["rel"] == "items"] == [
         "https://data.source.coop/auspatious/lulc-sids/ls_lulc/0-0-1/ls_lulc.parquet"
     ]

@@ -223,7 +223,7 @@ collection-lulc:
 
 #### End-to-end tests
 # Manual checks: decimated tiles with a throwaway version, through GeoMAD, its index, LULC and its index.
-E2E_VERSION ?= e2e-$(USER)
+E2E_VERSION ?= e2e-$(USER)-0-2-2
 E2E_PACIFIC_TILE ?= 066_021
 E2E_NON_PACIFIC_TILE ?= 119_126
 # Set to --overwrite to run again over existing outputs.
