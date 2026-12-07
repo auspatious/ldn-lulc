@@ -139,7 +139,10 @@ def create_collection(
         ),
     ] = None,
 ):
-    """Create and write a STAC collection JSON for the specified dataset."""
+    """Create and write a STAC collection JSON for the specified dataset.
+
+    It links to the STAC-Geoparquet index of the version it was made from.
+    """
 
     if single_region and not product_owner:
         raise LdnError("product_owner must be provided when single_region is True.")
@@ -168,6 +171,14 @@ def create_collection(
     # Source.Coop's collection is the static file written here, which its items link to.
     collection.set_self_href(source_coop_collection(sensor, dataset)[1] if _is_source_coop else collection_url_root)
     collection.add_link(visualisation_link())
+    collection.add_link(
+        Link(
+            rel="items",
+            target=f"{get_public_url_base(bucket)}/{parquet_key}",
+            media_type="application/vnd.apache.parquet",
+            title=f"STAC-Geoparquet index ({version})",
+        )
+    )
     # DEP serves its collections from a STAC API. Source.Coop's is a static file.
     if not _is_source_coop:
         collection.add_link(Link(rel="root", target=public_url, media_type="application/json"))
