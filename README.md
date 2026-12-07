@@ -42,6 +42,9 @@ Each item records its provenance, so it describes itself without a collection:
 - A `source-items` asset: a stac-geoparquet file next to the item, written by dep-tools, with every input item that
   was used. For GeoMAD, these are the Landsat scenes. For LULC, these are the GeoMAD items of the tile and its
   neighbours, for the year and for each year used to fill gaps.
+- A `thumbnail` asset: a 512 px PNG of the geomedian in true colour, or of the classification in its class colours,
+  transparent where there's no data.
+- File Info extension (`file:size`, `file:checksum`) on each asset, from dep-tools.
 - Links:
   - LULC only: `derived_from` to the model's STAC item, when the model is public (not a local `--model-path`).
   - The [visualisation](https://auspatious.github.io/ldn-lulc).

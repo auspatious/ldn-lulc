@@ -509,7 +509,7 @@ def test_stac_providers():
 
 def test_aws_stac_task_run():
     """Outputs are written, then a STAC item from only the used items and the writer's file info, with providers,
-    links and dataset metadata."""
+    links, dataset metadata and a thumbnail."""
     items = ItemCollection([Item(f"item_{year}", None, None, datetime(year, 6, 30), {}) for year in (2019, 2020, 2021)])
     output = xr.Dataset({"red": xr.DataArray([[1]])})
     created: list[tuple] = []
@@ -521,6 +521,13 @@ def test_aws_stac_task_run():
         return Item("out", None, None, datetime(2020, 6, 30), {})
 
     stac_writer = SimpleNamespace(write=lambda item, item_id: written.append(item))
+    thumbnails = []
+
+    def write_thumbnail(data, itempath, item_id):
+        """Record the thumbnail data."""
+        thumbnails.append(data)
+        return Asset("thumbnail.png")
+
     with patch("ldn.raster.AwsStacWriter", return_value=stac_writer):
         task = AwsStacTask(
             itempath=PrefixedS3ItemPath(
@@ -547,14 +554,18 @@ def test_aws_stac_task_run():
             stac_creator=SimpleNamespace(process=create_item),
             update_item=lambda item: item.properties.update(updated=True),
             used_items=lambda items: [item for item in items if item.datetime.year != 2021],
+            thumbnail=lambda data: data["red"],
         )
 
-    assert task.run() == ["red.tif"]
+    with patch("ldn.raster.write_thumbnail", write_thumbnail):
+        assert task.run() == ["red.tif"]
     assert created == [(output, TILE, ["item_2019", "item_2020"], {"red": {"file:size": 1}})]
+    assert [thumbnail.identical(output["red"]) for thumbnail in thumbnails] == [True]
     [item] = written
     assert [p.name for p in item.common_metadata.providers] == [p.name for p in stac_providers("lulc", False)]
     assert item.get_single_link("related").href == visualisation_link().href
     assert item.properties["updated"]
+    assert item.assets["thumbnail"].href == "thumbnail.png"
 
 
 # Focal statistics - compared against scipy's generic_filter with NaN-aware numpy functions, a slow but independent

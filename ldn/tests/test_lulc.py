@@ -21,6 +21,7 @@ from ldn.lulc import (
     _add_lulc_stac_metadata,
     do_prediction,
     gap_fill,
+    lulc_thumbnail,
     model_stac_item,
     source_years,
 )
@@ -291,3 +292,12 @@ def test_model_stac_item():
     # NumPy numbers are converted, so the item can be written as JSON.
     assert json.loads(json.dumps(item.to_dict()))["properties"]["training_samples_per_class"] == {"Tree cover": 2}
     item.validate()
+
+
+def test_lulc_thumbnail():
+    """Each class in its colour from the typology, and nodata transparent."""
+    data = xr.Dataset({"classification": (("y", "x"), np.array([[1, 6, 255]], dtype="uint8"))})
+
+    rgba = lulc_thumbnail(data)
+
+    assert rgba.isel(y=0).values.T.tolist() == [[0, 100, 0, 255], [0, 100, 200, 255], [0, 0, 0, 0]]

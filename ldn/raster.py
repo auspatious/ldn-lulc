@@ -12,7 +12,7 @@ from dep_tools.loaders import StacLoader
 from dep_tools.namers import S3ItemPath
 from dep_tools.processors import Processor
 from dep_tools.searchers import Searcher
-from dep_tools.stac_utils import StacCreator
+from dep_tools.stac_utils import StacCreator, write_thumbnail
 from dep_tools.task import AreaTask
 from dep_tools.utils import bbox_across_180, join_path_or_url, search_across_180
 from dep_tools.writers import AwsDsCogWriter, AwsStacWriter
@@ -684,6 +684,7 @@ class AwsStacTask(AreaTask):
         stac_creator: StacCreator,
         update_item: Callable[[Item], None] | None = None,
         collection: tuple[str, str] | None = None,
+        thumbnail: Callable[[xr.Dataset], xr.DataArray] | None = None,
         used_items: Callable[[ItemCollection], list[Item]] | None = None,
         logger: logging.Logger = logger,
     ):
@@ -693,6 +694,8 @@ class AwsStacTask(AreaTask):
         self.providers = providers
         self.update_item = update_item
         self.collection = collection
+        self.thumbnail = thumbnail
+        self.itempath = itempath
         self.used_items = used_items
         self.stac_creator = stac_creator
         self.stac_writer = AwsStacWriter(itempath)
@@ -720,6 +723,8 @@ class AwsStacTask(AreaTask):
             raster_info=self.writer.raster_info,
             sample_cog_bytes=self.writer.sample_cog_bytes,
         )
+        if self.thumbnail is not None:
+            stac_item.add_asset("thumbnail", write_thumbnail(self.thumbnail(output_data), self.itempath, self.id))
         stac_item.common_metadata.providers = self.providers
         _set_asset_titles(stac_item)
         if self.collection is not None:

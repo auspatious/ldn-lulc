@@ -1,7 +1,7 @@
 import numpy as np
 import xarray as xr
 
-from ldn.geomad import LANDSAT_BANDS, GeoMADProcessor
+from ldn.geomad import LANDSAT_BANDS, GeoMADProcessor, geomad_thumbnail
 
 EXPECTED_BANDS = [
     "nir08",
@@ -66,3 +66,14 @@ def test_geomad_processor_output_has_expected_bands_nodata_and_dtype() -> None:
         "2020-06-30T00:00:00Z",
         "2020-12-31T23:59:59Z",
     )
+
+
+def test_geomad_thumbnail():
+    """RGBA, stretched from 7,500 to 12,000, and transparent where a band has no data."""
+    pixels = {"red": [[7_500, 12_000, 0]], "green": [[7_500, 12_000, 9_000]], "blue": [[7_500, 12_000, 9_000]]}
+    data = xr.Dataset({band: (("y", "x"), np.array(values, dtype="uint16")) for band, values in pixels.items()})
+
+    rgba = geomad_thumbnail(data)
+
+    assert rgba.dtype == "uint8"
+    assert rgba.isel(y=0).values.T.tolist() == [[0, 0, 0, 255], [255, 255, 255, 255], [0, 85, 85, 0]]

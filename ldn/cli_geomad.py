@@ -16,6 +16,7 @@ from ldn.geomad import (
     USGS_COLLECTION,
     GeoMADProcessor,
     InsufficientScenesError,
+    geomad_thumbnail,
 )
 from ldn.grids import get_gridspec
 from ldn.raster import LANDSAT_OFFSET, LANDSAT_SCALE, AwsStacTask, build_pipeline_components, stac_providers
@@ -273,6 +274,7 @@ def run(
                 writer=writer,
                 stac_creator=stac_creator,
                 collection=source_coop_collection(sensor, GEOMAD_DATASET_ID) if _is_source_coop else None,
+                thumbnail=geomad_thumbnail,
             ).run()
             logger.info(
                 f"Completed processing. Wrote {len(paths)} files to {itempath.stac_path(tile_id_tuple, absolute=True)}"

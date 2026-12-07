@@ -36,7 +36,7 @@ from ldn.raster import (
     make_features,
     stac_providers,
 )
-from ldn.typology import stac_classes
+from ldn.typology import rgba_lookup, stac_classes
 from ldn.utils import (
     GEOMAD_DATASET_ID,
     GEOMAD_VERSION,
@@ -426,6 +426,12 @@ def _add_lulc_stac_metadata(item: Item, model_path: str, nodata_value: int) -> N
     ClassificationExtension.ext(item.assets["classification"], add_if_missing=True).classes = stac_classes(nodata_value)
 
 
+def lulc_thumbnail(data: xr.Dataset) -> xr.DataArray:
+    """The classification in its class colours, for its STAC item's thumbnail. Transparent where there's no data."""
+    rgba = rgba_lookup(LULC_NODATA)[data["classification"].values]
+    return xr.DataArray(np.moveaxis(rgba, -1, 0), dims=("band", "y", "x"))
+
+
 MODEL_NAME = "lulc_random_forest_model"
 
 
@@ -683,6 +689,7 @@ def run_classify_task(
                 writer=writer,
                 stac_creator=stac_creator,
                 collection=source_coop_collection(sensor, LULC_DATASET_ID) if _is_source_coop else None,
+                thumbnail=lulc_thumbnail,
             ).run()
             logger.info(
                 f"Completed processing. Wrote {len(paths)} files to {itempath.stac_path(tile_id_tuple, absolute=True)}"
