@@ -69,7 +69,7 @@ type Dataset = {
   label: string;
   /** Selectable versions, default first. */
   versions: string[];
-  /** stac-geoparquet files of a version, combined into one mosaic. */
+  /** stac-geoparquet files of a version, combined into one mosaic. Each bucket has one index of both regions. */
   urls: (version: string) => string[];
   /** Asset keys loaded per item, passed to MultiCOGLayer as source names. */
   bands: string[];
@@ -100,7 +100,6 @@ export const DATASETS: Record<DatasetId, Dataset> = {
     versions: ["0-2-1", "0-2-0", "0-1-1", "0-0-9"],
     urls: (v) => [
       `https://dep-public-staging.s3.us-west-2.amazonaws.com/dep_ls_lulc/${v}/dep_ls_lulc.parquet`,
-      `https://dep-public-staging.s3.us-west-2.amazonaws.com/ci_ls_lulc/${v}/ci_ls_lulc.parquet`,
     ],
     bands: ["classification"],
     composite: { r: "classification" },
