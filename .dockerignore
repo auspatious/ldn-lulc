@@ -1,3 +1,14 @@
+# Only what the image needs: pyproject.toml, uv.lock and the ldn package (with its tests, for the test image).
+.git/
+.venv/
+viz/
+notebooks/
+ldn/models/
+ldn/training_data/
+ldn/test_data/
+ldn/*.gpkg
+**/__pycache__/
+
 tmp/
 in/
 out/
