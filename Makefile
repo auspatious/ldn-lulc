@@ -214,6 +214,14 @@ index-lulc-test-dep-staging-ci:
 	--product-owner ci \
 	--bucket $(DEP_STAGING_BUCKET);
 
+
+collection-lulc:
+	ldn collection create-collection \
+	--dataset lulc \
+	--lulc-version 0-2-2-test \
+	--no-single-region \
+	--bucket $(SOURCE_COOP_BUCKET);
+
 #### End-to-end tests
 # Manual checks: decimated tiles with a throwaway version, through GeoMAD, its index, LULC and its index.
 E2E_VERSION ?= e2e-$(USER)
