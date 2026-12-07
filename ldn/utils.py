@@ -91,12 +91,11 @@ NON_DEP_COUNTRIES = {k: v for k, v in SIDS_COUNTRIES_AND_CODES.items() if k not 
 GEOMAD_VERSION = "0-3-0"
 # Keep LULC and MODEL versions aligned. TRAINING_DATA can be older when a model only removes features: model 0-2-2
 # reuses training data 0-2-1, which has the features it removed, and the training notebook drops them.
-LULC_VERSION = "0-2-2"
-MODEL_VERSION = "0-2-2"
-TRAINING_DATA_VERSION = "0-2-1"
-# TEST_DATA_VERSION is independent of the other versions and changes should be minimised. Like the training data, it
-# can have more features than the model uses (since issue #164).
-TEST_DATA_VERSION = "0-0-3"
+LULC_VERSION = "0-3-0"
+MODEL_VERSION = "0-3-0"
+TRAINING_DATA_VERSION = "0-3-0"
+# TEST_DATA_VERSION is independent of the other versions and changes should be minimised
+TEST_DATA_VERSION = "0-0-4"
 
 PACIFIC_OWNER = "dep"
 NON_PACIFIC_OWNER = "ci"
@@ -106,11 +105,10 @@ GEOMAD_DATASET_ID = "geomad"
 LULC_DATASET_ID = "lulc"
 
 LS7_YEAR_THRESHOLD = 2012
-# Years with training data. Each year from 2017 to 2021 has at least 2 LULC products to agree (2020 has 3), see
-# plan-label-propagation2.md.
 # The years the products cover.
 FIRST_YEAR = 2000
 LAST_YEAR = 2025
+# Years with training data. Each year from 2017 to 2021 has at least 2 LULC products to agree (2020 has 3)
 TRAINING_DATA_YEARS = ["2020", "2021"]
 CLASS_ATTR = "lulc"
 # Nodata for LULC classes, in the reference products and our outputs (no_data in typology_mapping.yaml).
