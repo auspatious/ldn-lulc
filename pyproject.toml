@@ -17,11 +17,9 @@ authors = [
 dependencies = [
     "affine>=3.0.0,<4.0.0",
     "antimeridian>=0.5.0,<0.6.0",
-    "boto3>=1.44.15,<2.0.0",
     "dask[distributed]>=2026.11.0",
     "datacube-compute",
     "dep-tools",
-    "gdal==3.13.1", # Pinned to ensure same as Docker image
     "geopandas>=1.2.0,<2.0.0",
     "joblib>=1.6.0,<2.0.0",
     "numpy>=2.5.2,<3.0.0",
@@ -31,7 +29,6 @@ dependencies = [
     "odc-stac>=0.5.3,<0.6.0",
     "pandas>=3.1.2,<4.0.0",
     "planetary-computer>=1.0.0,<2.0.0",
-    "prometheus-client>=0.26.0,<0.27.0", # Needed for Dask
     "pystac>=1.16.1,<2.0.0",
     "pystac-client>=0.9.0",
     "pyyaml>=6.0.3,<7.0.0",
@@ -55,10 +52,8 @@ dep-tools = { git = "https://github.com/digitalearthpacific/dep-tools.git", rev 
 [dependency-groups]
 dev = [
     "contextily>=1.7.1,<2.0.0",
-    "duckdb>=2.0.1,<3.0.0",
     "folium>=1.0.0,<2.0.0",
     "ipykernel>=7.4.0,<8.0.0",
-    "ipyleaflet>=0.20.0,<0.21.0",
     "lonboard>=0.17.0,<0.18.0",
     "mapclassify>=2.11.0,<3.0.0",
     "matplotlib>=3.11.2,<4.0.0",

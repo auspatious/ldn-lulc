@@ -1,3 +1,4 @@
+# A system GDAL to build fiona (imported by dep_tools.aws), which has no Python 3.14 wheels.
 FROM ghcr.io/osgeo/gdal:ubuntu-small-3.13.1 AS base
 
 RUN apt-get update && apt-get install -y \
