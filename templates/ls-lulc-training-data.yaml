@@ -5,7 +5,9 @@ metadata:
   namespace: argo
 spec:
   entrypoint: workflow-entrypoint
-  serviceAccountName: public-bucket-writer # DEP Staging
+  # serviceAccountName: public-bucket-writer # DEP Staging
+  # serviceAccountName: open-data-bucket-writer # DEP Prod
+  serviceAccountName: data-writer-auspatious-source-coop # Source.Coop
   ttlStrategy:
     secondsAfterCompletion: 300
   podGC:
@@ -20,30 +22,32 @@ spec:
   nodeSelector:
     karpenter.sh/capacity-type: "spot"
     dep/workload: data-processing # DEP Staging
+    # dep/workload: data-processing-public # DEP Prod
   tolerations:
     - key: dep/workload
       operator: Equal
       value: data-processing # DEP Staging
+      # value: data-processing-public # DEP Prod
       effect: NoSchedule
   arguments:
     parameters:
       - name: image-name
         value: "ghcr.io/auspatious/ldn-lulc"
       - name: image-tag
-        value: "0.2.2"
+        value: "0.3.0"
       - name: split
-        # "test" for TEST_TILES, or "train" for TRAINING_TILES. Test data is written as TEST_DATA_VERSION in the
-        # image (ldn/utils.py), so a new test data version needs a new image.
-        value: "test"
-      - name: year
-        # Test labels are only for 2020. Training data: run 2020 first, because other years use its agreement as a vote.
-        value: "2020"
+        value: "train" # "train" or "test"
+      - name: years
+        # 2020 (ANCHOR_YEAR) runs first for every tile, then the other years, which use its agreement as a vote.
+        value: "2020,2021"
       - name: training-data-version
-        value: "0-2-1" # TRAINING_DATA_VERSION in ldn/utils.py. Used with split "train".
+        value: "0-3-0"
       - name: geomad-version
         value: "0-2-1"
       - name: output-bucket
-        value: "dep-public-staging" # DEP Staging
+        # value: "dep-public-staging" # DEP Staging
+        # value: "dep-public-data" # DEP Prod
+        value: "us-west-2.opendata.source.coop" # Source.Coop
       - name: overwrite
         value: "--no-overwrite" # Test data can't be overwritten. Bump TEST_DATA_VERSION instead.
   templates:
@@ -53,20 +57,30 @@ spec:
           - name: print-tasks
             template: print-tasks
 
-          - name: training-data
+          - name: anchor-year
             depends: print-tasks.Succeeded
             template: training-data
             arguments:
-              parameters:
+              parameters: &task-parameters
                 - name: tile-id
                   value: "{{item.id}}"
+                - name: year
+                  value: "{{item.year}}"
                 - name: region
                   value: "{{item.region}}"
                 - name: country-name
                   value: "{{item.country_name}}"
                 - name: country-code
                   value: "{{item.country_code}}"
-            withParam: "{{ tasks.print-tasks.outputs.parameters.tasks }}"
+            withParam: "{{ tasks.print-tasks.outputs.parameters.anchor-tasks }}"
+
+          # After the anchor year. If the years don't include it, its samples must already exist.
+          - name: other-years
+            depends: anchor-year
+            template: training-data
+            arguments:
+              parameters: *task-parameters
+            withParam: "{{ tasks.print-tasks.outputs.parameters.other-tasks }}"
 
     - name: print-tasks
       activeDeadlineSeconds: 300 # 5 mins
@@ -81,30 +95,38 @@ spec:
             memory: 2Gi
             cpu: 1
         command: [sh, -c]
-        # The tiles come from the image's TEST_TILES or TRAINING_TILES (ldn/training_data.py).
+        # The tiles come from the image's TEST_TILES or TRAINING_TILES (ldn/training_data.py). The anchor year's tasks
+        # are written separately, so the other years can wait for it.
         args:
           - |
             python -c '
             import json
-            from ldn.training_data import TEST_TILES, TRAINING_TILES
+            from ldn.training_data import ANCHOR_YEAR, TEST_TILES, TRAINING_TILES
             tiles = TEST_TILES if "{{ workflow.parameters.split }}" == "test" else TRAINING_TILES
+            years = [y.strip() for y in "{{ workflow.parameters.years }}".split(",")]
             tasks = [
-                {"id": t, "region": r, "country_name": name, "country_code": code}
+                {"id": t, "year": y, "region": r, "country_name": name, "country_code": code}
+                for y in years
                 for t, r, c in tiles
                 for name, code in c.items()
             ]
-            print(json.dumps(tasks))
-            ' > /tmp/tasks.json
+            json.dump([t for t in tasks if t["year"] == ANCHOR_YEAR], open("/tmp/anchor-tasks.json", "w"))
+            json.dump([t for t in tasks if t["year"] != ANCHOR_YEAR], open("/tmp/other-tasks.json", "w"))
+            '
       outputs:
         parameters:
-          - name: tasks
+          - name: anchor-tasks
             valueFrom:
-              path: /tmp/tasks.json
+              path: /tmp/anchor-tasks.json
+          - name: other-tasks
+            valueFrom:
+              path: /tmp/other-tasks.json
 
     - name: training-data
       inputs:
         parameters:
           - name: tile-id
+          - name: year
           - name: region
           - name: country-name
           - name: country-code
@@ -132,15 +154,15 @@ spec:
             memory: 28Gi
             cpu: 2
         command: [ldn]
-        # GeoMAD for both regions from the many-region index on Source.Coop. Written to the region's LULC folder in the
-        # output bucket: dep_ls_lulc for the Pacific, ci_ls_lulc for non-Pacific.
+        # GeoMAD for both regions from the index on Source.Coop. Written to the output bucket's LULC collection folder:
+        # ls_lulc on Source.Coop, dep_ls_lulc in DEP's buckets.
         args:
           - training
           - generate-training-data
           - --tile-id
           - "{{ inputs.parameters.tile-id }}"
           - --year
-          - "{{ workflow.parameters.year }}"
+          - "{{ inputs.parameters.year }}"
           - --region
           - "{{ inputs.parameters.region }}"
           - --country-name

@@ -5,8 +5,9 @@ metadata:
   namespace: argo
 spec:
   entrypoint: workflow-entrypoint
-  serviceAccountName: public-bucket-writer # DEP Staging
+  # serviceAccountName: public-bucket-writer # DEP Staging
   # serviceAccountName: open-data-bucket-writer # DEP Prod
+  serviceAccountName: data-writer-auspatious-source-coop # Source.Coop
   ttlStrategy:
     secondsAfterCompletion: 300
   podGC:
@@ -34,27 +35,29 @@ spec:
       - name: image-name
         value: "ghcr.io/auspatious/ldn-lulc"
       - name: image-tag
-        value: "0.2.2"
+        value: "0.3.0"
       - name: lulc-version
-        value: "0-2-2" # LULC and geomad versions are not synced, just happen to be the same currently.
+        value: "0-3-0" # LULC and geomad versions are not synced, just happen to be the same currently.
       - name: geomad-version
         value: "0-2-1"
       - name: geomad-bucket
         value: "us-west-2.opendata.source.coop" # Source Coop bucket has both regions' geomad
       - name: output-bucket
-        value: "dep-public-staging" # DEP Staging
+        # value: "dep-public-staging" # DEP Staging
         # value: "dep-public-data" # DEP Prod
+        value: "us-west-2.opendata.source.coop" # Source Coop
       - name: region
         value: "all" # "all", "pacific", or "non-pacific"
       - name: years
         # value: "2000-2025"
         value: "2000,2010,2020" # Only used by print-tasks, which is off for the test tile run.
       - name: model-path
-        value: "https://dep-public-staging.s3.us-west-2.amazonaws.com/dep_ls_lulc/models/0-2-2/lulc_random_forest_model.joblib"
+        value: "https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop/auspatious/lulc-sids/ls_lulc/models/0-3-0/lulc_random_forest_model.joblib"
+        # value: "https://dep-public-staging.s3.us-west-2.amazonaws.com/dep_ls_lulc/models/0-3-0/lulc_random_forest_model.joblib"
       - name: collection-url-root
-        value: "https://stac.staging.digitalearthpacific.io/collections" # DEP Staging
+        # value: "https://stac.staging.digitalearthpacific.io/collections" # DEP Staging
         # value: "https://stac.digitalearthpacific.org/collections" # DEP Prod
-        # value: "" # For Source Coop, leave empty so collection-url-root defaults. "None" would be used as the URL.
+        value: "" # For Source Coop, leave empty so collection-url-root defaults. "None" would be used as the URL.
       - name: overwrite
         value: "--no-overwrite"
       - name: decimated

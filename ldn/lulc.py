@@ -30,6 +30,7 @@ from ldn.utils import (
     LULC_DATASET_ID,
     LULC_VERSION,
     MODEL_VERSION,
+    SOURCE_COOP_BUCKET,
     SOURCE_COOP_PREFIX_LULC,
     LdnError,
     get_pathstyle_url_base,
@@ -349,7 +350,6 @@ class LulcProcessor(Processor):
         return [item for item in items if item.datetime.year in self._source_years]
 
 
-# TODO: Handle different bucket styles in _load_joblib_model
 def _load_joblib_model(model_path: str):
     """Load a joblib model from a local file or URL.
 
@@ -382,10 +382,10 @@ def _load_joblib_model(model_path: str):
         raise LdnError(f"Failed to load model from {model_path}") from e
 
 
-# The latest model, on DEP staging until it's published to Source.Coop.
-_MODEL_BUCKET = "dep-public-staging"
+# The latest model, on Source.Coop. Path-style S3 is faster to download than Source.Coop's proxy.
 DEFAULT_MODEL_PATH = (
-    f"{get_pathstyle_url_base(_MODEL_BUCKET)}/{model_key(_MODEL_BUCKET, MODEL_VERSION, f'{MODEL_NAME}.joblib')}"
+    f"{get_pathstyle_url_base(SOURCE_COOP_BUCKET)}/"
+    f"{model_key(SOURCE_COOP_BUCKET, MODEL_VERSION, f'{MODEL_NAME}.joblib')}"
 )
 
 
