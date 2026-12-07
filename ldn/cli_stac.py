@@ -25,6 +25,7 @@ from ldn.utils import (
     is_bucket_source_coop,
     load_stac_geoparquet_features,
     model_key,
+    product_url,
     source_coop_collection,
     source_coop_prefix,
     version_for_dataset,
@@ -75,10 +76,8 @@ def create_collection(
 
     version = version_for_dataset(dataset, geomad_version, lulc_version)
 
-    public_url = url_root or get_public_url_base(bucket)
+    public_url = product_url(bucket, dataset, url_root)
     _is_source_coop = is_bucket_source_coop(bucket)
-    if _is_source_coop:
-        public_url = f"{public_url}/{source_coop_prefix(dataset)}"
     _dataset_prefix = dataset_prefix(product_owner, sensor, dataset)
     collection_url_root = f"{public_url}/collections/{_dataset_prefix}"
 

@@ -286,6 +286,16 @@ def get_public_url_base(bucket: str) -> str:
     return get_pathstyle_url_base(bucket)
 
 
+def product_url(bucket: str, dataset: Literal["geomad", "lulc"], url_root: str | None = None) -> str:
+    """Public URL of a dataset's product: url_root (default the bucket's public URL), under its prefix on Source.Coop.
+
+    e.g. https://s3.us-west-2.amazonaws.com/dep-public-staging      (DEP)
+         https://data.source.coop/auspatious/geomad-sids           (Source.Coop)
+    """
+    base = url_root or get_public_url_base(bucket)
+    return f"{base}/{source_coop_prefix(dataset)}" if is_bucket_source_coop(bucket) else base
+
+
 def load_stac_geoparquet_features(bucket: str, prefix: str) -> ItemCollection:
     """Load all STAC items from a STAC-geoparquet file.
 

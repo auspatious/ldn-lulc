@@ -36,12 +36,12 @@ from ldn.utils import (
     SOURCE_COOP_PREFIX_LULC,
     LdnError,
     get_pathstyle_url_base,
-    get_public_url_base,
     get_stac_geoparquet_key,
     is_bucket_source_coop,
     model_key,
     owner_for_region,
     parse_tile_id,
+    product_url,
     source_coop_collection,
 )
 
@@ -502,12 +502,8 @@ def run_classify_task(
 
     configure_s3_access_profile()  # Access must be configured here for Dask.
 
-    # TODO: Could this block be a function because it will be done in cli_stac.py?
     _is_source_coop = is_bucket_source_coop(output_bucket)
-    public_url = get_public_url_base(output_bucket)
-    if _is_source_coop:
-        public_url = f"{public_url}/{SOURCE_COOP_PREFIX_LULC}"
-    collection_url_root = collection_url_root or f"{public_url}/collections"
+    collection_url_root = collection_url_root or f"{product_url(output_bucket, LULC_DATASET_ID)}/collections"
 
     owner = owner_for_region(region, product_owner)
 
