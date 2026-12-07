@@ -115,9 +115,9 @@ define generate_samples
 		country_name=$$(echo $$site | cut -d: -f3 | tr '_' ' '); \
 		country_code=$$(echo $$site | cut -d: -f4); \
 		if [ "$$region" = pacific ]; then \
-			geomad_args="--geomad-bucket $(DEP_STAGING_BUCKET) --single-region-geomad --product-owner-geomad dep"; \
+			geomad_args="--geomad-bucket $(DEP_STAGING_BUCKET)"; \
 		else \
-			geomad_args="--geomad-bucket $(SOURCE_COOP_BUCKET) --no-single-region-geomad"; \
+			geomad_args="--geomad-bucket $(SOURCE_COOP_BUCKET)"; \
 		fi; \
 		ldn training generate-training-data \
 			--tile-id $$tile_id \
@@ -176,9 +176,9 @@ lulc-predict-test:
 		tile_id=$$(echo $$site | cut -d: -f1); \
 		region=$$(echo $$site | cut -d: -f2); \
 		if [ "$$region" = pacific ]; then \
-			geomad_args="--geomad-bucket $(DEP_STAGING_BUCKET) --product-owner dep --single-region-geomad"; \
+			geomad_args="--geomad-bucket $(DEP_STAGING_BUCKET) --product-owner dep"; \
 		else \
-			geomad_args="--geomad-bucket $(SOURCE_COOP_BUCKET) --product-owner ci --no-single-region-geomad"; \
+			geomad_args="--geomad-bucket $(SOURCE_COOP_BUCKET) --product-owner ci"; \
 		fi; \
 		for year in 2020; do \
 			ldn lulc run \
@@ -227,7 +227,7 @@ e2e-dep-staging:
 	ldn geomad run $(E2E_PACIFIC) --output-bucket $(DEP_STAGING_BUCKET)
 	ldn stac index --dataset geomad --geomad-version $(E2E_VERSION) --bucket $(DEP_STAGING_BUCKET)
 	ldn lulc run $(E2E_PACIFIC) $(E2E_MODEL) --geomad-version $(E2E_VERSION) \
-		--single-region-geomad --geomad-bucket $(DEP_STAGING_BUCKET) --output-bucket $(DEP_STAGING_BUCKET)
+		--geomad-bucket $(DEP_STAGING_BUCKET) --output-bucket $(DEP_STAGING_BUCKET)
 	ldn stac index --dataset lulc --lulc-version $(E2E_VERSION) --bucket $(DEP_STAGING_BUCKET)
 
 e2e-dep-staging-clean:
@@ -241,9 +241,9 @@ e2e-source-coop:
 	ldn geomad run $(E2E_NON_PACIFIC) --output-bucket $(SOURCE_COOP_BUCKET)
 	ldn stac index --dataset geomad --geomad-version $(E2E_VERSION) --bucket $(SOURCE_COOP_BUCKET)
 	ldn lulc run $(E2E_PACIFIC) $(E2E_MODEL) --geomad-version $(E2E_VERSION) \
-		--no-single-region-geomad --geomad-bucket $(SOURCE_COOP_BUCKET) --output-bucket $(SOURCE_COOP_BUCKET)
+		--geomad-bucket $(SOURCE_COOP_BUCKET) --output-bucket $(SOURCE_COOP_BUCKET)
 	ldn lulc run $(E2E_NON_PACIFIC) $(E2E_MODEL) --geomad-version $(E2E_VERSION) \
-		--no-single-region-geomad --geomad-bucket $(SOURCE_COOP_BUCKET) --output-bucket $(SOURCE_COOP_BUCKET)
+		--geomad-bucket $(SOURCE_COOP_BUCKET) --output-bucket $(SOURCE_COOP_BUCKET)
 	ldn stac index --dataset lulc --lulc-version $(E2E_VERSION) --bucket $(SOURCE_COOP_BUCKET)
 
 e2e-source-coop-clean:

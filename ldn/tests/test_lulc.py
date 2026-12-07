@@ -25,31 +25,35 @@ from ldn.utils import MAD_BANDS, REFLECTANCE_BANDS, LdnError
 
 
 class TestGeomadSearcher:
-    def test_many_region_index_with_padded_id(self):
-        """Non-Pacific tile without single region uses the combined index and the writer's zero-padded ID."""
-        searcher = GeomadSearcher(
-            "us-west-2.opendata.source.coop", "non-pacific", "ci", False, "ls", "0-2-1", "2020", (334, 92), 0
-        )
-        assert searcher._item_id == "ci_ls_geomad_334_092_2020"
-        assert searcher._url.endswith("/auspatious/geomad-sids/ls_geomad/0-2-1/ls_geomad.parquet")
-
-    def test_single_region_index(self):
-        """Single region uses the owner's own index."""
-        searcher = GeomadSearcher("dep-public-staging", "pacific", "dep", True, "ls", "0-2-1", "2020", (58, 43), 0)
-        assert searcher._item_id == "dep_ls_geomad_058_043_2020"
-        assert searcher._url.endswith("/dep-public-staging/dep_ls_geomad/0-2-1/dep_ls_geomad.parquet")
-
-    def test_region_owner_when_no_override(self):
-        """Without an owner override the ID uses the region's owner."""
-        searcher = GeomadSearcher(
-            "dep-public-staging", "non-pacific", None, False, "ls", "0-2-1", "2020", (119, 126), 0
-        )
-        assert searcher._item_id == "ci_ls_geomad_119_126_2020"
+    @pytest.mark.parametrize(
+        "bucket,region,tile,item_id,index",
+        [
+            (
+                "us-west-2.opendata.source.coop",
+                "non-pacific",
+                (334, 92),
+                "ci_ls_geomad_334_092_2020",
+                "/auspatious/geomad-sids/ls_geomad/0-2-1/ls_geomad.parquet",
+            ),
+            (
+                "dep-public-staging",
+                "non-pacific",
+                (119, 126),
+                "ci_ls_geomad_119_126_2020",
+                "/dep-public-staging/dep_ls_geomad/0-2-1/dep_ls_geomad.parquet",
+            ),
+        ],
+    )
+    def test_bucket_index_and_region_item_id(self, bucket, region, tile, item_id, index):
+        """The bucket's one index (ls_geomad on Source.Coop, dep_ls_geomad in DEP's), and the region's padded ID."""
+        searcher = GeomadSearcher(bucket, region, "ls", "0-2-1", "2020", tile, 0)
+        assert searcher._item_id == item_id
+        assert searcher._url.endswith(index)
 
     @pytest.mark.parametrize("region,owner,tile", [("pacific", "dep", (66, 20)), ("non-pacific", "ci", (119, 126))])
     def test_neighbour_ids_are_the_8_surrounding_tiles(self, region, owner, tile):
         """The padded tile overlaps its 8 neighbours, including across the antimeridian (Pacific 066_020)."""
-        searcher = GeomadSearcher("dep-public-staging", region, owner, True, "ls", "0-2-1", "2020", tile, 0)
+        searcher = GeomadSearcher("dep-public-staging", region, "ls", "0-2-1", "2020", tile, 0)
         x, y = tile
         expected = {
             f"{owner}_ls_geomad_{x + dx:03d}_{y + dy:03d}_2020"
@@ -61,7 +65,7 @@ class TestGeomadSearcher:
 
     def test_gap_fill_years_add_the_same_tiles_for_each_year(self):
         """Gap filling 2 years searches the 9 tiles for each of the 5 years."""
-        searcher = GeomadSearcher("dep-public-staging", "pacific", "dep", True, "ls", "0-2-1", "2020", (58, 43), 2)
+        searcher = GeomadSearcher("dep-public-staging", "pacific", "ls", "0-2-1", "2020", (58, 43), 2)
         assert searcher._item_id == "dep_ls_geomad_058_043_2020"
         assert len(searcher._other_ids) == 9 * 5 - 1
         assert {"dep_ls_geomad_058_043_2018", "dep_ls_geomad_057_042_2022"} <= set(searcher._other_ids)
@@ -73,15 +77,22 @@ class TestGeomadSearcher:
 
     def test_tile_item_first_and_missing_neighbours_skipped(self):
         """The tile's own item comes first, and neighbours that weren't found are left out."""
-        searcher = GeomadSearcher("dep-public-staging", "pacific", "dep", True, "ls", "0-2-1", "2020", (58, 43), 0)
+        searcher = GeomadSearcher("dep-public-staging", "pacific", "ls", "0-2-1", "2020", (58, 43), 0)
         neighbour = "dep_ls_geomad_057_043_2020"
         with patch("ldn.lulc.search_sync", return_value=[self._doc(neighbour), self._doc(searcher._item_id)]):
             items = searcher.search()
         assert [item.id for item in items] == [searcher._item_id, neighbour]
 
+    def test_search_is_kept(self):
+        """A search before the task runs (classify does it before downloading the model) isn't repeated."""
+        searcher = GeomadSearcher("dep-public-staging", "pacific", "ls", "0-2-1", "2020", (58, 43), 0)
+        with patch("ldn.lulc.search_sync", return_value=[self._doc(searcher._item_id)]) as search_sync:
+            assert searcher.search() is searcher.search()
+        search_sync.assert_called_once()
+
     def test_missing_tile_item_raises(self):
         """The tile's own item is required."""
-        searcher = GeomadSearcher("dep-public-staging", "pacific", "dep", True, "ls", "0-2-1", "2020", (58, 43), 0)
+        searcher = GeomadSearcher("dep-public-staging", "pacific", "ls", "0-2-1", "2020", (58, 43), 0)
         with (
             patch("ldn.lulc.search_sync", return_value=[self._doc("dep_ls_geomad_057_043_2020")]),
             pytest.raises(LdnError, match="dep_ls_geomad_058_043_2020 not found"),

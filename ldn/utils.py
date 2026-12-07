@@ -179,32 +179,6 @@ def dataset_prefix(owner: str | None, sensor: str, dataset_id: str) -> str:
         return f"{sensor}_{dataset_id}"
 
 
-def get_stac_geoparquet_key(
-    bucket: str,
-    product_owner: str | None,
-    sensor: str,
-    dataset: Literal["geomad", "lulc"],
-    version: str,
-) -> str:
-    """Return the S3 key for the STAC-Geoparquet file (no bucket etc.).
-
-    Args:
-        bucket: The S3 bucket name.
-        product_owner: The product owner prefix (e.g. 'dep' or 'ci').
-        sensor: Sensor identifier (e.g. 'ls').
-        dataset: The dataset type (e.g. 'geomad' or 'lulc').
-        version: Version string.
-
-    Returns:
-        S3 key string e.g. 'auspatious/geomad-sids/ls_geomad/0-3-0/ls_geomad.parquet'
-        or 'ls_geomad/0-3-0/ls_geomad.parquet' for a standard bucket.
-    """
-    filename = dataset_prefix(product_owner, sensor, dataset) + ".parquet"
-    prefix_with_sc = build_prefix(bucket, product_owner, sensor, dataset, version)
-
-    return f"{prefix_with_sc}/{filename}"
-
-
 def get_analysis_epsg(
     region: Literal["pacific", "non-pacific"],
 ) -> Literal["EPSG:3832", "EPSG:6933"]:
@@ -339,15 +313,6 @@ def build_prefix(
     if is_bucket_source_coop(bucket):
         prefix = f"{source_coop_prefix(dataset)}/{prefix}"
     return prefix
-
-
-def lulc_key(bucket: str, region: Literal["pacific", "non-pacific"], path: str) -> str:
-    """S3 key of a path in a region's LULC folder, which has its training and test data, like its LULC items.
-
-    e.g. dep_ls_lulc/training_data/0-2-1/pacific/...                        (DEP)
-         auspatious/lulc-sids/ci_ls_lulc/training_data/0-2-1/non-pacific/...   (Source.Coop)
-    """
-    return build_prefix(bucket, owner_for_region(region), SENSOR, LULC_DATASET_ID, path)
 
 
 def collection_id(bucket: str, sensor: str, dataset: Literal["geomad", "lulc"]) -> str:

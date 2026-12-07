@@ -19,8 +19,8 @@ TILE_ARGS = ["--tile-id", "066_022", "--year", "2020", "--region", "pacific"]
         (["stac", "index", "--dataset", "geomad"], "--bucket"),
         (["stac", "create-collection", "--dataset", "geomad"], "--bucket"),
         (["geomad", "run", *TILE_ARGS], "--output-bucket"),
-        (["lulc", "run", *TILE_ARGS, "--no-single-region-geomad", "--output-bucket", "b"], "--geomad-bucket"),
-        (["lulc", "run", *TILE_ARGS, "--no-single-region-geomad", "--geomad-bucket", "b"], "--output-bucket"),
+        (["lulc", "run", *TILE_ARGS, "--output-bucket", "b"], "--geomad-bucket"),
+        (["lulc", "run", *TILE_ARGS, "--geomad-bucket", "b"], "--output-bucket"),
         (
             ["training", "generate-training-data", *TILE_ARGS, "--country-name", "Fiji", "--country-code", "FJI"],
             "--geomad-bucket",
