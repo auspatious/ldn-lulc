@@ -84,7 +84,7 @@ geomad-test-dep-staging:
 	done;
 
 index-geomad-test-dep-staging:
-	ldn index-to-stac-geoparquet \
+	ldn stac index \
 	--dataset geomad \
 	--geomad-version 0-3-1-test \
 	--single-region \
@@ -199,14 +199,14 @@ lulc-predict-test:
 
 
 index-lulc-test-dep-staging:
-	ldn index-to-stac-geoparquet \
+	ldn stac index \
 	--dataset lulc \
 	--lulc-version 0-2-2 \
 	--single-region \
 	--product-owner dep \
 	--bucket $(DEP_STAGING_BUCKET);
 index-lulc-test-dep-staging-ci:
-	ldn index-to-stac-geoparquet \
+	ldn stac index \
 	--dataset lulc \
 	--lulc-version 0-2-2 \
 	--single-region \
@@ -237,11 +237,11 @@ E2E_MODEL = --model-path $(CURDIR)/ldn/models/0-2-2/lulc_random_forest_model.job
 # Needs AWS_PROFILE set to a DEP staging SSO profile. DEP buckets only hold the Pacific.
 e2e-dep-staging:
 	ldn geomad run $(E2E_PACIFIC) --bucket $(DEP_STAGING_BUCKET)
-	ldn index-to-stac-geoparquet --dataset geomad --geomad-version $(E2E_VERSION) \
+	ldn stac index --dataset geomad --geomad-version $(E2E_VERSION) \
 		--single-region --product-owner dep --bucket $(DEP_STAGING_BUCKET)
 	ldn lulc run $(E2E_PACIFIC) $(E2E_MODEL) --geomad-version $(E2E_VERSION) \
 		--single-region-geomad --geomad-bucket $(DEP_STAGING_BUCKET) --output-bucket $(DEP_STAGING_BUCKET)
-	ldn index-to-stac-geoparquet --dataset lulc --lulc-version $(E2E_VERSION) \
+	ldn stac index --dataset lulc --lulc-version $(E2E_VERSION) \
 		--single-region --product-owner dep --bucket $(DEP_STAGING_BUCKET)
 
 e2e-dep-staging-clean:
@@ -253,13 +253,13 @@ e2e-dep-staging-clean:
 e2e-source-coop:
 	ldn geomad run $(E2E_PACIFIC) --bucket $(SOURCE_COOP_BUCKET)
 	ldn geomad run $(E2E_NON_PACIFIC) --bucket $(SOURCE_COOP_BUCKET)
-	ldn index-to-stac-geoparquet --dataset geomad --geomad-version $(E2E_VERSION) \
+	ldn stac index --dataset geomad --geomad-version $(E2E_VERSION) \
 		--no-single-region --bucket $(SOURCE_COOP_BUCKET)
 	ldn lulc run $(E2E_PACIFIC) $(E2E_MODEL) --geomad-version $(E2E_VERSION) \
 		--no-single-region-geomad --geomad-bucket $(SOURCE_COOP_BUCKET) --output-bucket $(SOURCE_COOP_BUCKET)
 	ldn lulc run $(E2E_NON_PACIFIC) $(E2E_MODEL) --geomad-version $(E2E_VERSION) \
 		--no-single-region-geomad --geomad-bucket $(SOURCE_COOP_BUCKET) --output-bucket $(SOURCE_COOP_BUCKET)
-	ldn index-to-stac-geoparquet --dataset lulc --lulc-version $(E2E_VERSION) \
+	ldn stac index --dataset lulc --lulc-version $(E2E_VERSION) \
 		--no-single-region --bucket $(SOURCE_COOP_BUCKET)
 
 e2e-source-coop-clean:

@@ -79,7 +79,8 @@ spec:
             cpu: 1
         command: [ldn]
         args:
-          - index-to-stac-geoparquet
+          - stac
+          - index
           - --dataset
           - "{{ workflow.parameters.dataset }}"
           - --geomad-version
