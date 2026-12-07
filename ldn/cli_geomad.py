@@ -16,10 +16,11 @@ from ldn.geomad import (
     USGS_COLLECTION,
     GeoMADProcessor,
     InsufficientScenesError,
-    geomad_thumbnail,
 )
 from ldn.grids import get_gridspec
-from ldn.raster import LANDSAT_OFFSET, LANDSAT_SCALE, AwsStacTask, build_pipeline_components
+from ldn.pipeline import AwsStacTask, build_pipeline_components
+from ldn.raster import LANDSAT_OFFSET, LANDSAT_SCALE
+from ldn.stac import geomad_thumbnail
 from ldn.utils import (
     GEOMAD_DATASET_ID,
     GEOMAD_VERSION,

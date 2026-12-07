@@ -1,6 +1,6 @@
 import pytest
 
-from ldn.raster import PROVENANCE_ENV_VARS
+from ldn.pipeline import PROVENANCE_ENV_VARS
 
 
 @pytest.fixture(autouse=True)

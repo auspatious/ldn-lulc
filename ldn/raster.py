@@ -1,41 +1,25 @@
 import logging
-import os
-from collections.abc import Callable
 from itertools import groupby
-from typing import Literal
 
 import numpy as np
 import xarray as xr
 from affine import Affine
-from dep_tools.aws import object_exists
-from dep_tools.loaders import StacLoader
-from dep_tools.namers import S3ItemPath
-from dep_tools.processors import Processor
-from dep_tools.searchers import Searcher
-from dep_tools.stac_utils import StacCreator, write_thumbnail
-from dep_tools.task import AreaTask
-from dep_tools.utils import bbox_across_180, join_path_or_url, search_across_180
-from dep_tools.writers import AwsDsCogWriter, AwsStacWriter
+from dep_tools.utils import bbox_across_180, search_across_180
 from geopandas import GeoDataFrame
 from odc.geo.crs import CRS
 from odc.geo.geobox import GeoBox, bounding_box_in_pixel_domain
 from odc.geo.xr import assign_crs, xr_coords
 from odc.stac import load as stac_load
 from planetary_computer import sign_url
-from pystac import Item, ItemCollection, Link, Provider, ProviderRole
+from pystac import ItemCollection
 from pystac.extensions.projection import ProjectionExtension
 from pystac_client import Client as PyStacClient
 from scipy.ndimage import uniform_filter
 from shapely.geometry import box, shape
 
-from ldn.typology import classes_flipped
 from ldn.utils import (
-    LULC_NODATA,
     WGS84,
     LdnError,
-    get_public_url_base,
-    is_bucket_source_coop,
-    source_coop_prefix,
 )
 
 logger = logging.getLogger(__name__)
@@ -45,25 +29,6 @@ REFLECTANCE_BANDS = ["red", "green", "blue", "nir08", "swir16", "swir22"]
 MAD_BANDS = ["emad", "smad", "bcmad"]
 # GeoMAD output bands that the LULC classification pipeline needs (excludes "count").
 GEOMAD_BANDS = REFLECTANCE_BANDS + MAD_BANDS
-# Asset titles, set on each STAC item (AwsStacTask) and in its collection's item_assets.
-ASSET_TITLES = {
-    "geomad": {
-        **{band: f"Geomedian {band}" for band in REFLECTANCE_BANDS},
-        "emad": "Euclidean median absolute deviation",
-        "smad": "Spectral median absolute deviation",
-        "bcmad": "Bray-Curtis median absolute deviation",
-        "count": "Count of clear observations",
-    },
-    "lulc": {
-        "classification": "Land use/land cover class",
-        **{
-            f"probability_{v}": f"Probability of {label} (%)"
-            for v, label in classes_flipped.items()
-            if v != LULC_NODATA
-        },
-        "gap_filled": "Gap-fill source year offset",
-    },
-}
 # Spectral indices added by _calculate_indices.
 INDEX_BANDS = ["ndvi", "ndwi", "mndwi", "mbi", "baei", "bui"]
 
@@ -486,246 +451,3 @@ def make_features(geomad: xr.Dataset, features: list[str]) -> xr.Dataset:
     # workers is slow.
     merged = xr.merge([data, dem], join="exact", compat="no_conflicts").compute()
     return merged.assign(_focal_features(merged, [name for name in features if name in FOCAL_FEATURES]))
-
-
-# This is needed to support Source.Coop prefix.
-# PrefixedS3ItemPath needs the key_prefix thing for Source.Coop.
-class PrefixedS3ItemPath(S3ItemPath):
-    def __init__(self, key_prefix: str | None = None, **kwargs):
-        super().__init__(**kwargs)
-        self.key_prefix = key_prefix.strip("/") if key_prefix else None
-
-    def path(self, item_id, asset_name=None, ext=".tif", absolute=False) -> str:
-        relative_path = super().path(item_id, asset_name=asset_name, ext=ext, absolute=False)
-        if self.key_prefix:
-            relative_path = f"{self.key_prefix}/{relative_path}"
-        return (
-            join_path_or_url(self.full_path_prefix, relative_path)
-            if absolute and self.full_path_prefix is not None
-            else relative_path
-        )
-
-
-# Set in the Docker image (see the Dockerfile), and locally in .env.
-PROVENANCE_ENV_VARS = ["IMAGE_TAG", "COMMIT", "IMAGE_REPO"]
-
-
-# A shared function to create tasks for Geomad and Classification.
-def build_pipeline_components(
-    tile_id_tuple: tuple[int, int],
-    year: str,
-    version: str,
-    bucket: str,
-    owner: str,
-    dataset_id: Literal["geomad", "lulc"],
-    source_coop_prefix: str | None,
-    overwrite: bool,
-    collection_url_root: str,
-    sensor: str,
-) -> tuple[PrefixedS3ItemPath, StacCreator, AwsDsCogWriter] | None:
-    """Build shared pipeline components for GeoMAD and classify tasks.
-
-    Returns None if the item already exists and overwrite is False.
-
-    Raises:
-        LdnError: If any of PROVENANCE_ENV_VARS isn't set.
-    """
-    # dep-tools records these in each STAC item's processing:software and processing:version.
-    if missing := [name for name in PROVENANCE_ENV_VARS if not os.environ.get(name)]:
-        raise LdnError(
-            f"{', '.join(missing)} not set, so the STAC items wouldn't record the code that made them. The Docker "
-            "image sets them. Locally, set them in .env (see .env.example)."
-        )
-    full_path_prefix = get_public_url_base(bucket)
-
-    itempath = PrefixedS3ItemPath(
-        key_prefix=source_coop_prefix,
-        prefix=owner,
-        bucket=bucket,
-        sensor=sensor,
-        dataset_id=dataset_id,
-        version=version,
-        time=year,
-        full_path_prefix=full_path_prefix,
-    )
-    stac_document = itempath.stac_path(tile_id_tuple, absolute=True)
-    stac_key = itempath.stac_path(tile_id_tuple, absolute=False)
-
-    logger.info(f"Checking if item exists at {stac_document} with overwrite={overwrite}")
-    if not overwrite and object_exists(bucket, stac_key):
-        logger.info(f"Skipping because item already exists at {stac_document};")
-        return None
-    logger.info("Either item does not exist or overwrite is True, proceeding with processing.")
-
-    # Items use the projection and raster extensions at v1.1.0, not their latest versions, because rio-stac (used by
-    # StacCreator) hard-codes them: https://github.com/developmentseed/rio-stac/issues/64
-    stac_creator = StacCreator(
-        collection_url_root=collection_url_root,
-        itempath=itempath,
-        with_raster=True,
-        providers=[provider.to_dict() for provider in stac_providers(dataset_id, is_bucket_source_coop(bucket))],
-    )
-    writer = AwsDsCogWriter(itempath, write_multithreaded=True)
-
-    return itempath, stac_creator, writer
-
-
-# Processing was done by Auspatious on Digital Earth Pacific infrastructure.
-PROCESSING_FACILITY = "Digital Earth Pacific"
-
-
-def visualisation_link() -> Link:
-    """A link to the LDN LULC visualisation app, for STAC items and collections.
-
-    Returns:
-        A STAC Link.
-    """
-    return Link(
-        rel="related", target="https://auspatious.github.io/ldn-lulc", media_type="text/html", title="Visualisation"
-    )
-
-
-# Processing level and lineage of each dataset, recorded on the Auspatious provider.
-PROCESSING_LEVEL_LINEAGE = {
-    "geomad": {
-        "processing:level": "L3",
-        "processing:lineage": "Annual geometric median and median absolute deviations of Landsat Collection 2 Level-2 "
-        "surface reflectance",
-    },
-    "lulc": {
-        "processing:level": "L4",
-        "processing:lineage": "Random forest land use/land cover classification of annual Landsat GeoMAD, spectral "
-        "indices and Copernicus DEM terrain, trained on the agreement of ESA WorldCover, ESA CCI and Impact "
-        "Observatory land cover in 2020",
-    },
-}
-
-
-def stac_providers(dataset: Literal["geomad", "lulc"], source_coop: bool) -> list[Provider]:
-    """STAC providers for a dataset, shared by its collection and items so items describe themselves.
-
-    Digital Earth Pacific is always a processor, and the host unless the data is on Source Cooperative. Auspatious
-    is the processor on Digital Earth Pacific infrastructure, with the dataset's processing level and lineage.
-
-    Args:
-        dataset: Dataset ID, "geomad" or "lulc".
-        source_coop: Whether the data is hosted on Source Cooperative.
-
-    Returns:
-        List of STAC Providers.
-    """
-    return [
-        Provider(
-            name="Digital Earth Pacific",
-            roles=[ProviderRole.PROCESSOR] if source_coop else [ProviderRole.PROCESSOR, ProviderRole.HOST],
-            url="https://digitalearthpacific.org",
-        ),
-        *(
-            [
-                Provider(
-                    name="Source Cooperative",
-                    roles=[ProviderRole.HOST],
-                    url=f"https://source.coop/{source_coop_prefix(dataset)}",
-                )
-            ]
-            if source_coop
-            else []
-        ),
-        Provider(
-            name="Auspatious",
-            roles=[ProviderRole.PROCESSOR],
-            url="https://auspatious.com",
-            extra_fields={"processing:facility": PROCESSING_FACILITY, **PROCESSING_LEVEL_LINEAGE[dataset]},
-        ),
-        Provider(
-            name="USGS",
-            roles=[ProviderRole.PRODUCER, ProviderRole.PROCESSOR, ProviderRole.LICENSOR],
-            url="https://www.usgs.gov/landsat-missions/landsat-collection-2-level-2-science-products",
-        ),
-        Provider(name="NASA", roles=[ProviderRole.PRODUCER, ProviderRole.LICENSOR], url="https://www.nasa.gov/"),
-    ]
-
-
-def _set_asset_titles(item: Item) -> None:
-    """Title a GeoMAD or LULC STAC item's assets from ASSET_TITLES, in place. Other assets keep their titles."""
-    titles = ASSET_TITLES["geomad"] | ASSET_TITLES["lulc"]
-    for name, asset in item.assets.items():
-        asset.title = titles.get(name, asset.title)
-
-
-def _set_collection(item: Item, collection_id: str, href: str) -> None:
-    """Set a STAC item's collection and its link, in place.
-
-    dep-tools links each item to its prefix's collection in a STAC API (e.g. 'dep_ls_lulc'). This overrides it where the
-    collection is elsewhere, e.g. Source.Coop's static file for both regions.
-    """
-    item.collection_id = collection_id
-    item.remove_links("collection")
-    item.add_link(Link("collection", href, media_type="application/json"))
-
-
-# Shared by both GeoMAD creation and LULC classification tasks.
-class AwsStacTask(AreaTask):
-    """Area task with search + STAC creation/writing for AWS workflows."""
-
-    def __init__(
-        self,
-        itempath: PrefixedS3ItemPath,
-        id: tuple[int, int],
-        area: GeoBox,
-        searcher: Searcher,
-        loader: StacLoader,
-        processor: Processor,
-        writer: AwsDsCogWriter,
-        stac_creator: StacCreator,
-        update_item: Callable[[Item], None] | None = None,
-        collection: tuple[str, str] | None = None,
-        thumbnail: Callable[[xr.Dataset], xr.DataArray] | None = None,
-        used_items: Callable[[ItemCollection], list[Item]] | None = None,
-        logger: logging.Logger = logger,
-    ):
-        super().__init__(id, area, loader, processor, writer, logger)
-        self.id = id
-        self.searcher = searcher
-        self.update_item = update_item
-        self.collection = collection
-        self.thumbnail = thumbnail
-        self.itempath = itempath
-        self.used_items = used_items
-        self.stac_creator = stac_creator
-        self.stac_writer = AwsStacWriter(itempath)
-
-    def run(self):
-        items = self.searcher.search(self.area)
-        logger.info(f"Found {len(items)} items for this tile/year")
-        input_data = self.loader.load(items, self.area)
-        logger.info(f"Loaded {len(input_data.time.values)} items for this tile/year")
-
-        output_data = self.processor.process(input_data)
-        paths = self.writer.write(output_data, self.id)
-
-        # Lineage: the input items used (Landsat scenes for GeoMAD, GeoMAD items for LULC), written by dep-tools as a
-        # stac-geoparquet source-items asset. Only the processor knows which items it used. dep-tools also adds the
-        # processing extension fields (from the IMAGE_TAG, COMMIT and IMAGE_REPO env vars) and the antimeridian-safe
-        # bbox and geometry.
-        used = items if self.used_items is None else self.used_items(items)
-        # The writer records each COG's file info and raster info, so the COGs aren't read back from S3.
-        stac_item = self.stac_creator.process(
-            output_data,
-            self.id,
-            source_items=used,
-            file_info=self.writer.file_info,
-            raster_info=self.writer.raster_info,
-            sample_cog_bytes=self.writer.sample_cog_bytes,
-        )
-        if self.thumbnail is not None:
-            stac_item.add_asset("thumbnail", write_thumbnail(self.thumbnail(output_data), self.itempath, self.id))
-        _set_asset_titles(stac_item)
-        if self.collection is not None:
-            _set_collection(stac_item, *self.collection)
-        stac_item.add_link(visualisation_link())
-        if self.update_item is not None:
-            self.update_item(stac_item)
-        self.stac_writer.write(stac_item, self.id)
-
-        return paths

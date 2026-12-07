@@ -6,28 +6,15 @@ from typing import Annotated, Literal
 import obstore
 import typer
 from dep_tools.aws import s3_store
-from dep_tools.stac_utils import PROCESSING_SCHEMA
 from pystac import (
-    Collection,
-    Extent,
-    ItemAssetDefinition,
-    ItemCollection,
     Link,
     MediaType,
-    SpatialExtent,
-    Summaries,
-    TemporalExtent,
 )
-from pystac.extensions.classification import ClassificationExtension
-from shapely import box, unary_union
 
-from ldn.lulc import model_item_id
-from ldn.raster import ASSET_TITLES, stac_providers, visualisation_link
-from ldn.typology import stac_classes
+from ldn.stac import build_collection, calc_stac_extent, model_item_id, visualisation_link
 from ldn.utils import (
     BUCKET_REGION,
     GEOMAD_VERSION,
-    LULC_NODATA,
     LULC_VERSION,
     MODEL_VERSION,
     SENSOR,
@@ -45,77 +32,6 @@ from ldn.utils import (
 
 collection_app = typer.Typer()
 logger = logging.getLogger(__name__)
-
-
-def _run_create_collection(
-    dataset: Literal["geomad", "lulc"], extent: Extent, single_region: bool, source_coop: bool
-) -> Collection:
-    """Create a STAC Collection for the GeoMAD or LULC dataset.
-
-    Args:
-        dataset: Which dataset, 'geomad' or 'lulc'.
-        extent (Extent): The spatial and temporal extent of the collection.
-        single_region (bool): Whether the collection is for a single region (changes path/id).
-        source_coop (bool): Whether the data is hosted on Source Cooperative, otherwise Digital Earth Pacific hosts it.
-            Digital Earth Pacific is always a processor.
-
-    Returns:
-        Collection: A STAC Collection object.
-    """
-    if dataset == "geomad":
-        title = "Landsat GeoMAD"
-        description = "Landsat Geometric Median and Absolute Deviations (GeoMAD) over the Pacific."
-        keywords = ["GeoMAD", "Pacific"]
-        extensions = []
-    else:
-        title = "Landsat Land Use/Land Cover"
-        description = (
-            "Annual land use/land cover classification of Landsat GeoMAD over Small Island Developing States, "
-            "with the probability of each class."
-        )
-        keywords = ["Land use", "Land cover", "Small Island Developing States"]
-        extensions = [ClassificationExtension.get_schema_uri()]
-
-    collection = Collection(
-        id=f"dep_ls_{dataset}" if single_region else f"ls_{dataset}",
-        description=description,
-        title=title,
-        extent=extent,
-        license="CC-BY-4.0",
-        keywords=["Landsat", *keywords],
-        stac_extensions=[PROCESSING_SCHEMA, *extensions],
-        providers=stac_providers(dataset, source_coop),
-        summaries=Summaries({"gsd": [30], "platform": ["landsat-5", "landsat-7", "landsat-8", "landsat-9"]}),
-    )
-    collection.item_assets = {
-        name: ItemAssetDefinition.create(title=title, description=None, media_type=MediaType.COG, roles=["data"])
-        for name, title in ASSET_TITLES[dataset].items()
-    }
-    if dataset == "lulc":
-        # Each item also describes its classes (see ldn.lulc._add_lulc_stac_metadata).
-        ClassificationExtension.ext(collection.item_assets["classification"]).classes = stac_classes(LULC_NODATA)
-    return collection
-
-
-def calc_stac_extent(item_collection: ItemCollection) -> Extent:
-    """Calculate spatial and temporal extents for the collection."""
-    all_boxes = [box(*item.bbox) for item in item_collection if item.bbox is not None]
-    total_bounds = unary_union(all_boxes).bounds  # (minx, miny, maxx, maxy)
-    spatial_extent = SpatialExtent(bboxes=[list(total_bounds)])
-
-    datetimes = []
-    for item in item_collection:
-        if item.datetime:
-            datetimes.append(item.datetime)
-        md = item.common_metadata
-        if md.start_datetime:
-            datetimes.append(md.start_datetime)
-        if md.end_datetime:
-            datetimes.append(md.end_datetime)
-
-    temporal_extent = TemporalExtent(intervals=[[min(datetimes), max(datetimes)]])
-
-    return Extent(spatial_extent, temporal_extent)
 
 
 @collection_app.command()
@@ -170,7 +86,7 @@ def create_collection(
 
     item_collection = load_stac_geoparquet_features(bucket, parquet_key)
     extent = calc_stac_extent(item_collection)
-    collection = _run_create_collection(dataset, extent, single_region, _is_source_coop)
+    collection = build_collection(dataset, extent, single_region, _is_source_coop)
 
     key = f"{_dataset_prefix}/collection.json"
     if _is_source_coop:
