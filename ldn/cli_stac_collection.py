@@ -19,8 +19,8 @@ from pystac.extensions.classification import ClassificationExtension
 from shapely import box, unary_union
 
 from ldn.aws import s3_client
-from ldn.raster import MAD_BANDS, PROCESSING_EXTENSION, REFLECTANCE_BANDS, stac_providers, visualisation_link
-from ldn.typology import classes_flipped, stac_classes
+from ldn.raster import ASSET_TITLES, PROCESSING_EXTENSION, stac_providers, visualisation_link
+from ldn.typology import stac_classes
 from ldn.utils import (
     GEOMAD_VERSION,
     LULC_NODATA,
@@ -55,89 +55,38 @@ def _run_create_collection(
     Returns:
         Collection: A STAC Collection object.
     """
-    collection_id = f"dep_ls_{dataset}" if single_region else f"ls_{dataset}"
     if dataset == "geomad":
-        mad_names = {"emad": "Euclidean", "smad": "Spectral", "bcmad": "Bray-curtis"}
-
-        return Collection(
-            id=collection_id,
-            description="Landsat Geometric Median and Absolute Deviations (GeoMAD) over the Pacific.",
-            title="Landsat GeoMAD",
-            extent=extent,
-            license="CC-BY-4.0",
-            keywords=["Landsat", "GeoMAD", "Pacific"],
-            stac_extensions=[PROCESSING_EXTENSION],
-            providers=stac_providers(dataset, source_coop),
-            summaries=Summaries(
-                {
-                    "gsd": [30],
-                    "eo:bands": [
-                        {
-                            "name": band,
-                            "common_name": band,
-                            "description": f"Median for {band} band",
-                            "min": 0,
-                            "max": 36_000,
-                            "nodata": 0,
-                        }
-                        for band in REFLECTANCE_BANDS
-                    ]
-                    + [
-                        {
-                            "name": band,
-                            "common_name": f"{mad_names[band]} MAD",
-                            "description": f"{mad_names[band]} median absolute deviations across all bands",
-                            "min": 0,
-                            "max": 36_000,
-                            "nodata": 0,
-                        }
-                        for band in MAD_BANDS
-                    ]
-                    + [
-                        {
-                            "name": "count",
-                            "common_name": "Count clear",
-                            "description": "Count of clear observations",
-                            "min": 0,
-                            "max": 9999,
-                            "nodata": 9999,
-                        }
-                    ],
-                    "platform": ["landsat-5", "landsat-7", "landsat-8", "landsat-9"],
-                },
-            ),
+        title = "Landsat GeoMAD"
+        description = "Landsat Geometric Median and Absolute Deviations (GeoMAD) over the Pacific."
+        keywords = ["GeoMAD", "Pacific"]
+        extensions = []
+    else:
+        title = "Landsat Land Use/Land Cover"
+        description = (
+            "Annual land use/land cover classification of Landsat GeoMAD over Small Island Developing States, "
+            "with the probability of each class."
         )
+        keywords = ["Land use", "Land cover", "Small Island Developing States"]
+        extensions = [ClassificationExtension.get_schema_uri()]
 
     collection = Collection(
-        id=collection_id,
-        description="Annual land use/land cover classification of Landsat GeoMAD over Small Island Developing States, "
-        "with the probability of each class.",
-        title="Landsat Land Use/Land Cover",
+        id=f"dep_ls_{dataset}" if single_region else f"ls_{dataset}",
+        description=description,
+        title=title,
         extent=extent,
         license="CC-BY-4.0",
-        keywords=["Landsat", "Land use", "Land cover", "Small Island Developing States"],
-        stac_extensions=[PROCESSING_EXTENSION, ClassificationExtension.get_schema_uri()],
+        keywords=["Landsat", *keywords],
+        stac_extensions=[PROCESSING_EXTENSION, *extensions],
         providers=stac_providers(dataset, source_coop),
         summaries=Summaries({"gsd": [30], "platform": ["landsat-5", "landsat-7", "landsat-8", "landsat-9"]}),
     )
-    # Each item also describes its classes and asset titles (see ldn.lulc._add_lulc_stac_metadata), so it doesn't need
-    # the collection.
     collection.item_assets = {
-        "classification": ItemAssetDefinition.create(
-            title="Land use/land cover class",
-            description=None,
-            media_type=MediaType.COG,
-            roles=["data"],
-            extra_fields={"classification:classes": [c.to_dict() for c in stac_classes(LULC_NODATA)]},
-        ),
-        **{
-            f"probability_{value}": ItemAssetDefinition.create(
-                title=f"Probability of {label} (%)", description=None, media_type=MediaType.COG, roles=["data"]
-            )
-            for value, label in classes_flipped.items()
-            if value != LULC_NODATA
-        },
+        name: ItemAssetDefinition.create(title=title, description=None, media_type=MediaType.COG, roles=["data"])
+        for name, title in ASSET_TITLES[dataset].items()
     }
+    if dataset == "lulc":
+        # Each item also describes its classes (see ldn.lulc._add_lulc_stac_metadata).
+        ClassificationExtension.ext(collection.item_assets["classification"]).classes = stac_classes(LULC_NODATA)
     return collection
 
 

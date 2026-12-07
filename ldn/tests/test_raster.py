@@ -14,7 +14,7 @@ from odc.geo.geobox import GeoBox
 from odc.geo.xr import assign_crs, xr_zeros
 from planetary_computer import sign_url
 from pyproj import Geod, Transformer
-from pystac import Item, ItemCollection
+from pystac import Asset, Item, ItemCollection
 from pystac.extensions.projection import ProjectionExtension
 from scipy.ndimage import generic_filter
 
@@ -33,6 +33,7 @@ from ldn.raster import (
     _merge_geographic_halves,
     _safe_divide,
     _scale_offset_landsat,
+    _set_asset_titles,
     build_pipeline_components,
     crop_to_geobox,
     load_across_antimeridian,
@@ -614,3 +615,21 @@ def test_crop_to_geobox_raises_for_another_pixel_grid():
     data = xr_zeros(geobox.pad(2), dtype="float32").to_dataset(name="a")
     with pytest.raises(ValueError, match="Incompatible grids"):
         crop_to_geobox(data, geobox.translate_pix(0.5, 0))
+
+
+def test_set_asset_titles():
+    """GeoMAD and LULC assets get their titles. Other assets keep theirs."""
+    item = Item("t", None, None, datetime(2020, 6, 30), {})
+    for name in ["red", "bcmad", "probability_1", "gap_filled"]:
+        item.add_asset(name, Asset(f"{name}.tif"))
+    item.add_asset("other", Asset("other.tif", title="Kept"))
+
+    _set_asset_titles(item)
+
+    assert {name: asset.title for name, asset in item.assets.items()} == {
+        "red": "Geomedian red",
+        "bcmad": "Bray-Curtis median absolute deviation",
+        "probability_1": "Probability of Tree cover (%)",
+        "gap_filled": "Gap-fill source year offset",
+        "other": "Kept",
+    }

@@ -34,7 +34,7 @@ from ldn.raster import (
     make_features,
     stac_providers,
 )
-from ldn.typology import classes_flipped, stac_classes
+from ldn.typology import stac_classes
 from ldn.utils import (
     GEOMAD_DATASET_ID,
     GEOMAD_VERSION,
@@ -406,7 +406,7 @@ def _set_stac_properties(ds: xr.Dataset, year: str) -> xr.Dataset:
 
 
 def _add_lulc_stac_metadata(item: Item, model_path: str, nodata_value: int) -> None:
-    """Link the model used, describe the classification classes and title the assets of a LULC STAC item, in place.
+    """Link the model used and describe the classification classes of a LULC STAC item, in place.
 
     Args:
         item: LULC STAC item.
@@ -424,11 +424,7 @@ def _add_lulc_stac_metadata(item: Item, model_path: str, nodata_value: int) -> N
             title=f"LULC classification model {version.group(1)}" if version else "LULC classification model",
         )
     )
-    item.assets["classification"].title = "Land use/land cover class"
     ClassificationExtension.ext(item.assets["classification"], add_if_missing=True).classes = stac_classes(nodata_value)
-    for name, asset in item.assets.items():
-        if name.startswith("probability_"):
-            asset.title = f"Probability of {classes_flipped[int(name.removeprefix('probability_'))]} (%)"
 
 
 DEFAULT_MODEL_PATH = (

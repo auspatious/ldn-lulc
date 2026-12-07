@@ -32,7 +32,9 @@ from pystac_client import Client as PyStacClient
 from scipy.ndimage import uniform_filter
 from shapely.geometry import box, shape
 
+from ldn.typology import classes_flipped
 from ldn.utils import (
+    LULC_NODATA,
     WGS84,
     LdnError,
     get_public_url_base,
@@ -46,6 +48,25 @@ REFLECTANCE_BANDS = ["red", "green", "blue", "nir08", "swir16", "swir22"]
 MAD_BANDS = ["emad", "smad", "bcmad"]
 # GeoMAD output bands that the LULC classification pipeline needs (excludes "count").
 GEOMAD_BANDS = REFLECTANCE_BANDS + MAD_BANDS
+# Asset titles, set on each STAC item (AwsStacTask) and in its collection's item_assets.
+ASSET_TITLES = {
+    "geomad": {
+        **{band: f"Geomedian {band}" for band in REFLECTANCE_BANDS},
+        "emad": "Euclidean median absolute deviation",
+        "smad": "Spectral median absolute deviation",
+        "bcmad": "Bray-Curtis median absolute deviation",
+        "count": "Count of clear observations",
+    },
+    "lulc": {
+        "classification": "Land use/land cover class",
+        **{
+            f"probability_{v}": f"Probability of {label} (%)"
+            for v, label in classes_flipped.items()
+            if v != LULC_NODATA
+        },
+        "gap_filled": "Gap-fill source year offset",
+    },
+}
 # Spectral indices added by _calculate_indices.
 INDEX_BANDS = ["ndvi", "ndwi", "mndwi", "mbi", "baei", "bui"]
 
@@ -697,6 +718,13 @@ def _add_processing_extension(item: Item, software: list[str], providers: list[P
     item.common_metadata.providers = providers
 
 
+def _set_asset_titles(item: Item) -> None:
+    """Title a GeoMAD or LULC STAC item's assets from ASSET_TITLES, in place. Other assets keep their titles."""
+    titles = ASSET_TITLES["geomad"] | ASSET_TITLES["lulc"]
+    for name, asset in item.assets.items():
+        asset.title = titles.get(name, asset.title)
+
+
 # Shared by both GeoMAD creation and LULC classification tasks.
 class AwsStacTask(AreaTask):
     """Area task with search + STAC creation/writing for AWS workflows."""
@@ -740,6 +768,7 @@ class AwsStacTask(AreaTask):
         stac_item.bbox = _antimeridian_safe_bbox(self.area, stac_item.bbox)
         stac_item.geometry = _antimeridian_safe_geometry(self.area, stac_item.geometry)
         _add_processing_extension(stac_item, self.processing_software, self.providers)
+        _set_asset_titles(stac_item)
         stac_item.add_link(visualisation_link())
         # Link to the input items used (Landsat scenes for GeoMAD, GeoMAD items for LULC). Called after processing,
         # because only the processor knows which items it used.
