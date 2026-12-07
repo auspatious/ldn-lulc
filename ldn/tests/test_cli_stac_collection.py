@@ -39,8 +39,9 @@ def test_lulc_collection_classes_match_the_items():
     assert classes == item.assets["classification"].extra_fields["classification:classes"]
 
 
-def test_source_coop_collection_key_and_self_link(monkeypatch):
-    """Source.Coop's collection is a static file in its product folder, which its self link and items point to."""
+def test_source_coop_collection_key_and_links(monkeypatch):
+    """Source.Coop's collection is a static file in its product folder, which its self link and items point to. It
+    links to the version's STAC-Geoparquet index."""
     item = Item("dep_ls_lulc_066_021_2020", None, [0, 0, 1, 1], datetime(2020, 6, 30), {})
     monkeypatch.setattr("ldn.cli_stac_collection.load_stac_geoparquet_features", lambda b, k: ItemCollection([item]))
     puts = []
@@ -56,3 +57,6 @@ def test_source_coop_collection_key_and_self_link(monkeypatch):
     self_href = next(link["href"] for link in links if link["rel"] == "self")
     # Items link to the same URL (see AwsStacTask).
     assert self_href == f"https://data.source.coop/{put['Key']}" == source_coop_collection("ls", "lulc")[1]
+    assert [link["href"] for link in links if link["rel"] == "items"] == [
+        "https://data.source.coop/auspatious/lulc-sids/ls_lulc/0-0-1/ls_lulc.parquet"
+    ]
