@@ -1,4 +1,5 @@
 import io
+import json
 import logging
 import re
 from datetime import UTC
@@ -18,7 +19,7 @@ from dep_tools.processors import Processor
 from dep_tools.searchers import Searcher
 from joblib import load as joblib_load
 from odc.geo.geobox import GeoBox
-from pystac import Item, ItemCollection, Link
+from pystac import Asset, Item, ItemCollection, Link, MediaType
 from pystac.extensions.classification import ClassificationExtension
 from rustac import search_sync
 from sklearn.ensemble import RandomForestClassifier
@@ -41,6 +42,7 @@ from ldn.utils import (
     LULC_DATASET_ID,
     LULC_NODATA,
     LULC_VERSION,
+    MODEL_VERSION,
     SENSOR,
     SOURCE_COOP_PREFIX_LULC,
     LdnError,
@@ -48,6 +50,7 @@ from ldn.utils import (
     get_public_url_base,
     get_stac_geoparquet_key,
     is_bucket_source_coop,
+    model_key,
     owner_for_region,
     parse_tile_id,
     source_coop_collection,
@@ -407,30 +410,100 @@ def _set_stac_properties(ds: xr.Dataset, year: str) -> xr.Dataset:
 
 
 def _add_lulc_stac_metadata(item: Item, model_path: str, nodata_value: int) -> None:
-    """Link the model used and describe the classification classes of a LULC STAC item, in place.
+    """Link the model's STAC item and describe the classification classes of a LULC STAC item, in place.
 
     Args:
         item: LULC STAC item.
         model_path: Path or URL to the model used for classification, e.g.
-            ".../models/0-2-0/lulc_random_forest_model.joblib".
+            ".../models/0-2-2/lulc_random_forest_model.joblib". Its STAC item is next to it (see model_stac_item).
         nodata_value: Integer nodata value of the classification band.
     """
-    # Models are stored under models/{MODEL_VERSION}/, so the version is in the path.
+    # Models are stored under models/{version}/, so the version is in the path. A local model has no public STAC item.
     version = re.search(r"/models/([^/]+)/", model_path)
-    # TODO: Publish a STAC item for the model (e.g. with the MLM extension) and link to it with derived_from instead.
-    item.add_link(
-        Link(
-            rel="related",
-            target=model_path,
-            title=f"LULC classification model {version.group(1)}" if version else "LULC classification model",
+    if model_path.startswith("https://") and version:
+        item.add_link(
+            Link(
+                rel="derived_from",
+                target=f"{model_path.rsplit('/', 1)[0]}/{model_item_id(version.group(1))}.stac-item.json",
+                media_type=MediaType.JSON,
+                title=f"LULC classification model {version.group(1)}",
+            )
         )
-    )
+    else:
+        logger.warning(f"Not linking the model from the STAC item, because {model_path} has no public STAC item.")
     ClassificationExtension.ext(item.assets["classification"], add_if_missing=True).classes = stac_classes(nodata_value)
 
 
+MODEL_NAME = "lulc_random_forest_model"
+
+
+def model_item_id(version: str) -> str:
+    """ID of a model version's STAC item, also its file name (with .stac-item.json)."""
+    return f"{MODEL_NAME}_{version}"
+
+
+def model_stac_item(model: RandomForestClassifier, bucket: str, version: str, metrics: dict) -> Item:
+    """Build the STAC item for a LULC model version, next to the model in the bucket's LULC collection folder.
+
+    The hyperparameters, classes and feature importances come from the model. The training and test details are item
+    properties. The assets are the model and the test confusion matrix. The Machine Learning Model (MLM) extension isn't
+    used, because it doesn't fit a random forest on derived features (see the README).
+
+    Args:
+        model: Fitted classifier.
+        bucket: S3 bucket the model and its STAC item are written to.
+        version: Model version, e.g. "0-2-2".
+        metrics: Training and test details from the training notebook. Must have training_data_years.
+
+    Returns:
+        A STAC Item.
+    """
+    # NumPy numbers (e.g. from value_counts) aren't JSON serialisable, so convert them to Python numbers.
+    metrics = json.loads(json.dumps(metrics, default=lambda x: x.item()))
+    years = metrics["training_data_years"]
+    base = get_public_url_base(bucket)
+    item = Item(
+        id=model_item_id(version),
+        geometry=None,
+        bbox=None,
+        datetime=None,
+        start_datetime=dt(int(min(years)), 1, 1, tzinfo=UTC),
+        end_datetime=dt(int(max(years)), 12, 31, tzinfo=UTC),
+        properties={
+            "title": f"LULC classification model {version}",
+            "description": "Random forest that classifies land use/land cover from annual Landsat GeoMAD, spectral "
+            "indices, Copernicus DEM terrain and focal statistics.",
+            "created": dt.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
+            "hyperparameters": model.get_params(),
+            # Class values, in the order of the predict_proba columns.
+            "classes": model.classes_.tolist(),
+            # Features (computed by ldn.raster.make_features) in the model's input order.
+            "feature_importances": dict(zip(model.feature_names_in_, model.feature_importances_.tolist(), strict=True)),
+            **metrics,
+        },
+        assets={
+            "model": Asset(
+                f"{base}/{model_key(bucket, version, f'{MODEL_NAME}.joblib')}",
+                "Model (joblib)",
+                media_type="application/octet-stream",
+                roles=["data"],
+            ),
+            "confusion_matrix": Asset(
+                f"{base}/{model_key(bucket, version, 'confusion_matrix.png')}",
+                "Test confusion matrix",
+                media_type=MediaType.PNG,
+                roles=["metadata"],
+            ),
+        },
+    )
+    item.set_self_href(f"{base}/{model_key(bucket, version, f'{model_item_id(version)}.stac-item.json')}")
+    return item
+
+
+# The latest model, on DEP staging until it's published to Source.Coop.
+_MODEL_BUCKET = "dep-public-staging"
 DEFAULT_MODEL_PATH = (
-    "https://dep-public-staging.s3.us-west-2.amazonaws.com/"
-    "dep_ls_lulc/models/0-1-1/2020/lulc_random_forest_model_2020.joblib"
+    f"{get_pathstyle_url_base(_MODEL_BUCKET)}/{model_key(_MODEL_BUCKET, MODEL_VERSION, f'{MODEL_NAME}.joblib')}"
 )
 
 

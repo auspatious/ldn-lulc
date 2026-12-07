@@ -39,11 +39,21 @@ Each item records its provenance, so it describes itself without a collection:
 - Links:
   - `derived_from` to each input item that was used. For GeoMAD, these are the Landsat scenes. For LULC, these are the
     GeoMAD items of the tile and its neighbours, for the year and for each year used to fill gaps.
-  - The LULC model.
+  - LULC only: `derived_from` to the model's STAC item, when the model is public (not a local `--model-path`).
   - The [visualisation](https://auspatious.github.io/ldn-lulc).
 - LULC only: the [classification extension](https://github.com/stac-extensions/classification) on the `classification`
   asset describes each class (value, name, title, colour and nodata). The title of each `probability_{class value}`
   asset is the name of its class.
+
+The LULC collection links to the model's STAC item (`derived_from`, `--model-version`). Each model version has one,
+written by `notebooks/1_Train_Model.ipynb` next to the model in the LULC collection folder of either bucket
+(`MODEL_BUCKET`): `dep_ls_lulc/models/{version}/` in DEP's buckets, `auspatious/lulc-sids/ls_lulc/models/{version}/` on
+Source.Coop. Its properties are the hyperparameters, the classes, the feature importances, and the training and test
+details. Its assets are the model and the test confusion matrix.
+
+It doesn't use the [Machine Learning Model (MLM) extension](https://github.com/stac-extensions/mlm), which doesn't fit
+a random forest on derived features: its inputs must be sensor or raster bands, or datacube variables with a spatial
+extent, but the model's input is a table of spectral indices, terrain and focal statistics.
 
 ### Product 1. Geomedian with GeoMAD
 
@@ -259,7 +269,7 @@ Since 0-2-2, NDTI, BSI, northness, eastness and `elevation_tpi_51` are removed. 
 - Each fold holds out whole training tiles, with both years of a tile in the same fold (`StratifiedGroupKFold`, 5 folds, grouped by tile). This is like predicting an unseen tile. The folds are stratified so that each one has the hard classes, which are in few tiles. The test tiles are not used.
 - Out-of-bag (OOB) scores are not used. They score points with trees trained on their spatial neighbours, so they are optimistic (0-2-0: OOB 0.943, test F1 0.761).
 - Two scores: macro F1, and macro F1 over the hard classes (cropland, wetland and other). The chosen setting is the largest `min_samples_leaf` within one fold standard deviation of the best hard-class F1, because the fold spread is large.
-- The final model is refit on all training tiles with 500 trees and the chosen setting. The grid results go into `metrics.json` (`cv`).
+- The final model is refit on all training tiles with 500 trees and the chosen setting. The grid results go into the model's STAC item (`cv`).
 
 Model 0-2-1 uses `min_samples_leaf=10` and `class_weight="balanced"`: cross-validated macro F1 0.781 and hard-class F1 0.732. The model is about 650 MB. The full results are in `notebooks/LULC_Testing/reports_test/0-2-1/hyperparameter_grid.md`.
 

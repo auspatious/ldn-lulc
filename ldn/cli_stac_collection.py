@@ -19,12 +19,14 @@ from pystac.extensions.classification import ClassificationExtension
 from shapely import box, unary_union
 
 from ldn.aws import s3_client
+from ldn.lulc import model_item_id
 from ldn.raster import ASSET_TITLES, PROCESSING_EXTENSION, stac_providers, visualisation_link
 from ldn.typology import stac_classes
 from ldn.utils import (
     GEOMAD_VERSION,
     LULC_NODATA,
     LULC_VERSION,
+    MODEL_VERSION,
     SENSOR,
     LdnError,
     dataset_prefix,
@@ -32,6 +34,7 @@ from ldn.utils import (
     get_stac_geoparquet_key,
     is_bucket_source_coop,
     load_stac_geoparquet_features,
+    model_key,
     source_coop_collection,
     source_coop_prefix,
     version_for_dataset,
@@ -132,6 +135,9 @@ def create_collection(
     lulc_version: Annotated[
         str, typer.Option(help="Version of the LULC data to use for calculating extents, e.g. '0-0-1'.")
     ] = LULC_VERSION,
+    model_version: Annotated[
+        str, typer.Option(help="Version of the model the LULC data was classified with, linked from the collection.")
+    ] = MODEL_VERSION,
     product_owner: Annotated[
         str | None,
         typer.Option(
@@ -141,7 +147,8 @@ def create_collection(
 ):
     """Create and write a STAC collection JSON for the specified dataset.
 
-    It links to the STAC-Geoparquet index of the version it was made from.
+    It links to the STAC-Geoparquet index of the version it was made from, and for LULC to the model's STAC item in the
+    same bucket.
     """
 
     if single_region and not product_owner:
@@ -179,6 +186,16 @@ def create_collection(
             title=f"STAC-Geoparquet index ({version})",
         )
     )
+    if dataset == "lulc":
+        collection.add_link(
+            Link(
+                rel="derived_from",
+                target=f"{get_public_url_base(bucket)}/"
+                f"{model_key(bucket, model_version, f'{model_item_id(model_version)}.stac-item.json')}",
+                media_type=MediaType.JSON,
+                title=f"LULC classification model {model_version}",
+            )
+        )
     # DEP serves its collections from a STAC API. Source.Coop's is a static file.
     if not _is_source_coop:
         collection.add_link(Link(rel="root", target=public_url, media_type="application/json"))

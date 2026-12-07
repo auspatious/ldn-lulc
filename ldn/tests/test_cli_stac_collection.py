@@ -41,14 +41,18 @@ def test_lulc_collection_classes_match_the_items():
 
 def test_source_coop_collection_key_and_links(monkeypatch):
     """Source.Coop's collection is a static file in its product folder, which its self link and items point to. It
-    links to the version's STAC-Geoparquet index."""
+    links to the version's STAC-Geoparquet index and the model's STAC item."""
     item = Item("dep_ls_lulc_066_021_2020", None, [0, 0, 1, 1], datetime(2020, 6, 30), {})
     monkeypatch.setattr("ldn.cli_stac_collection.load_stac_geoparquet_features", lambda b, k: ItemCollection([item]))
     puts = []
     monkeypatch.setattr("ldn.cli_stac_collection.s3_client", MagicMock(put_object=lambda **kw: puts.append(kw)))
 
     create_collection(
-        dataset="lulc", single_region=False, bucket="us-west-2.opendata.source.coop", lulc_version="0-0-1"
+        dataset="lulc",
+        single_region=False,
+        bucket="us-west-2.opendata.source.coop",
+        lulc_version="0-0-1",
+        model_version="0-2-2",
     )
 
     [put] = puts
@@ -59,4 +63,8 @@ def test_source_coop_collection_key_and_links(monkeypatch):
     assert self_href == f"https://data.source.coop/{put['Key']}" == source_coop_collection("ls", "lulc")[1]
     assert [link["href"] for link in links if link["rel"] == "items"] == [
         "https://data.source.coop/auspatious/lulc-sids/ls_lulc/0-0-1/ls_lulc.parquet"
+    ]
+    # The model's STAC item (see ldn.lulc.model_stac_item).
+    assert [link["href"] for link in links if link["rel"] == "derived_from"] == [
+        "https://data.source.coop/auspatious/lulc-sids/ls_lulc/models/0-2-2/lulc_random_forest_model_0-2-2.stac-item.json"
     ]
