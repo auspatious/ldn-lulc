@@ -449,7 +449,6 @@ def _build(bucket: str, source_coop_prefix: str | None, overwrite: bool):
         source_coop_prefix,
         overwrite=overwrite,
         collection_url_root="https://example.com/collections",
-        s3_client=MagicMock(),
         sensor="ls",
     )
 

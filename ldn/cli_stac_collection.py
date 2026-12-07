@@ -3,7 +3,9 @@ import json
 import logging
 from typing import Annotated, Literal
 
+import obstore
 import typer
+from dep_tools.aws import s3_store
 from dep_tools.stac_utils import PROCESSING_SCHEMA
 from pystac import (
     Collection,
@@ -19,11 +21,11 @@ from pystac import (
 from pystac.extensions.classification import ClassificationExtension
 from shapely import box, unary_union
 
-from ldn.aws import s3_client
 from ldn.lulc import model_item_id
 from ldn.raster import ASSET_TITLES, stac_providers, visualisation_link
 from ldn.typology import stac_classes
 from ldn.utils import (
+    BUCKET_REGION,
     GEOMAD_VERSION,
     LULC_NODATA,
     LULC_VERSION,
@@ -204,14 +206,8 @@ def create_collection(
 
     collection.validate()
 
-    collection_dict = collection.to_dict()
-
-    s3_client.put_object(
-        Bucket=bucket,
-        Key=key,
-        Body=json.dumps(collection_dict, indent=2).encode("utf-8"),
-        ContentType="application/json",
-    )
+    store = s3_store(bucket, BUCKET_REGION, default_content_type="application/json")
+    obstore.put(store, key, json.dumps(collection.to_dict(), indent=2).encode())
 
     if not _is_source_coop:
         print(f"Wrote collection to {collection_url_root}")

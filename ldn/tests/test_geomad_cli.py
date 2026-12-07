@@ -20,8 +20,6 @@ BUCKET_KEYS = {
 def bucket(request, s3, create_bucket, monkeypatch):
     """Create the bucket in moto and return its name."""
     create_bucket(request.param)
-    # cli_geomad uses moto S3 and never attempts a real SSO refresh.
-    monkeypatch.setattr("ldn.cli_geomad.s3_client", s3)
     monkeypatch.setattr("ldn.cli_geomad.configure_s3_access_profile", lambda: None)
     return request.param
 

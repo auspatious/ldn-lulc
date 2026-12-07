@@ -9,7 +9,7 @@ from dep_tools.exceptions import EmptyCollectionError
 from dep_tools.loaders import OdcLoader
 from dep_tools.searchers import PystacSearcher
 
-from ldn.aws import configure_s3_access_profile, s3_client
+from ldn.aws import configure_s3_access_profile
 from ldn.geomad import (
     LANDSAT_BANDS,
     USGS_CATALOG,
@@ -209,7 +209,6 @@ def run(
         SOURCE_COOP_PREFIX_GEOMAD if _is_source_coop else None,
         overwrite,
         collection_url_root=collection_url_root,
-        s3_client=s3_client,
         sensor=sensor,
     )
     if components is None:
