@@ -21,7 +21,6 @@ from ldn.utils import (
     GEOMAD_VERSION,
     LULC_VERSION,
     SENSOR,
-    SOURCE_COOP_BUCKET,
     LdnError,
     dataset_prefix,
     get_public_url_base,
@@ -138,15 +137,13 @@ def create_collection(
     single_region: Annotated[
         bool, typer.Option(help="Whether to create a single-region collection (e.g. for Pacific only).")
     ],
+    bucket: Annotated[str, typer.Option(help="S3 bucket to read the data from and write the collection JSON to.")],
     url_root: Annotated[
         str | None,
         typer.Option(
             help="Optional URL root e.g. for a STAC API.",
         ),
     ] = None,
-    bucket: Annotated[
-        str, typer.Option(help="S3 bucket to read the data from and write the collection JSON to.")
-    ] = SOURCE_COOP_BUCKET,
     sensor: Annotated[str, typer.Option(help="Sensor name, e.g. 'ls' for Landsat.")] = SENSOR,
     geomad_version: Annotated[
         str, typer.Option(help="Version of the GeoMAD data to use for calculating extents, e.g. '0-0-1'.")

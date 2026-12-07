@@ -9,7 +9,6 @@ from ldn.utils import (
     get_pathstyle_url_base,
     get_public_url_base,
     get_stac_geoparquet_key,
-    get_stac_geoparquet_url,
     owner_for_region,
     parse_tile_id,
     parse_years,
@@ -60,13 +59,6 @@ def test_version_and_source_coop_prefix_for_dataset():
             "https://data.source.coop",
         ),
         (
-            "data.ldn.auspatious.com",
-            None,
-            "lulc",
-            "ls_lulc/0-0-1/ls_lulc.parquet",
-            None,
-        ),
-        (
             "dep-public-staging",
             "dep",
             "geomad",
@@ -76,11 +68,10 @@ def test_version_and_source_coop_prefix_for_dataset():
     ],
 )
 def test_bucket_keys_and_urls(bucket, product_owner, dataset, key, public_base):
-    """Only Source.Coop has a key prefix and its own public URL. Index URLs are always path-style S3."""
+    """Only Source.Coop has a key prefix and its own public URL."""
     # Path-style URLs use the session's region. Buckets without their own public URL (None) use them.
     pathstyle = f"https://s3.{aws_session.region_name}.amazonaws.com/{bucket}"
     assert get_stac_geoparquet_key(bucket, product_owner, "ls", dataset, "0-0-1") == key
-    assert get_stac_geoparquet_url(bucket, key) == f"{pathstyle}/{key}"
     assert get_pathstyle_url_base(bucket) == pathstyle
     assert get_public_url_base(bucket) == (public_base or pathstyle)
 

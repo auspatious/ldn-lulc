@@ -42,12 +42,11 @@ from ldn.utils import (
     LULC_NODATA,
     LULC_VERSION,
     SENSOR,
-    SOURCE_COOP_BUCKET,
     SOURCE_COOP_PREFIX_LULC,
     LdnError,
+    get_pathstyle_url_base,
     get_public_url_base,
     get_stac_geoparquet_key,
-    get_stac_geoparquet_url,
     is_bucket_source_coop,
     owner_for_region,
     parse_tile_id,
@@ -98,7 +97,7 @@ class GeomadSearcher(Searcher):
         key = get_stac_geoparquet_key(
             geomad_bucket, owner if single_region else None, sensor, GEOMAD_DATASET_ID, geomad_version
         )
-        self._url = get_stac_geoparquet_url(geomad_bucket, key)
+        self._url = f"{get_pathstyle_url_base(geomad_bucket)}/{key}"
         grid = get_gridspec(region)
         padded_geobox = grid.tile_geobox(tile_id_tuple).pad(FOCAL_PAD)
         tiles = [tile for tile, _ in grid.tiles(padded_geobox.boundingbox)]
@@ -452,14 +451,14 @@ def run_classify_task(
             "or the many-region index (e.g. 'ls_geomad', as on Source.Coop).",
         ),
     ],
+    geomad_bucket: Annotated[str, typer.Option(help="S3 bucket for GeoMAD data.")],
+    output_bucket: Annotated[str, typer.Option(help="S3 bucket to write LULC data to.")],
     version: Annotated[
         str, typer.Option(help=f"Version of training data to output e.g. '{LULC_VERSION}'.")
     ] = LULC_VERSION,
     geomad_version: Annotated[
         str, typer.Option(help=f"Version of the GeoMAD data to use e.g. '{GEOMAD_VERSION}'.")
     ] = GEOMAD_VERSION,
-    geomad_bucket: Annotated[str, typer.Option(help="S3 bucket for GeoMAD data.")] = SOURCE_COOP_BUCKET,
-    output_bucket: Annotated[str, typer.Option(help="S3 bucket to write LULC data to.")] = SOURCE_COOP_BUCKET,
     product_owner: Annotated[str | None, typer.Option(help="Override the region-derived owner prefix.")] = None,
     model_path: Annotated[str, typer.Option(help="Model to use for LULC classification.")] = DEFAULT_MODEL_PATH,
     decimated: Annotated[bool, typer.Option(help="Lower resolution data for faster processing/testing.")] = False,

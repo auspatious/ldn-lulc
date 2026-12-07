@@ -21,13 +21,12 @@ from ldn.utils import (
     GEOMAD_VERSION,
     LULC_VERSION,
     SENSOR,
-    SOURCE_COOP_BUCKET,
     LdnError,
     build_prefix,
     dataset_prefix,
+    get_pathstyle_url_base,
     get_public_url_base,
     get_stac_geoparquet_key,
-    get_stac_geoparquet_url,
     is_bucket_source_coop,
     owner_for_region,
     parse_tile_id,
@@ -172,11 +171,11 @@ def _find_existing_tasks(
 @app.command()
 def print_tasks(
     years: Annotated[str, typer.Option()],
+    bucket: Annotated[str, typer.Option(help="S3 bucket to check for existing outputs.")],
     region: Annotated[Literal["all", "pacific", "non-pacific"], typer.Option()] = "all",
     dataset: Annotated[Literal["geomad", "lulc"], typer.Option(help="Dataset name.")] = "geomad",
     geomad_version: Annotated[str, typer.Option(help="Version string for GeoMAD dataset.")] = GEOMAD_VERSION,
     lulc_version: Annotated[str, typer.Option(help="Version string for LULC dataset.")] = LULC_VERSION,
-    bucket: Annotated[str, typer.Option(help="S3 bucket for data.")] = SOURCE_COOP_BUCKET,
     product_owner: Annotated[str | None, typer.Option(help="Override the region-derived owner prefix.")] = None,
     overwrite: Annotated[bool, typer.Option(help="If true, skip filtering existing outputs.")] = False,
     sensor: Annotated[str, typer.Option(help="Sensor name, e.g. 'ls' for Landsat.")] = SENSOR,
@@ -246,7 +245,7 @@ def index_to_stac_geoparquet(
     dataset: Literal["geomad", "lulc"] = typer.Option(..., help="Dataset type to index: 'geomad', or 'lulc'."),
     geomad_version: str = typer.Option(GEOMAD_VERSION, help="Version string for GeoMAD dataset."),
     lulc_version: str = typer.Option(LULC_VERSION, help="Version string for LULC dataset."),
-    bucket: Annotated[str, typer.Option(help="S3 bucket for data.")] = SOURCE_COOP_BUCKET,
+    bucket: str = typer.Option(..., help="S3 bucket to read the STAC items from and write the index to."),
     product_owner: str | None = typer.Option(None, help="Required if single_region is True."),
     single_region: bool = typer.Option(
         ...,
@@ -265,7 +264,7 @@ def index_to_stac_geoparquet(
         region: Which region to index, e.g. 'pacific', 'non-pacific', or 'all'.
         geomad_version: Version string for GeoMAD dataset (used in S3 key paths).
         lulc_version: Version string for LULC dataset (used in S3 key paths).
-        bucket: S3 bucket to read from and write to. Defaults to Source.Coop.
+        bucket: S3 bucket to read from and write to.
         product_owner: Optional override for the product owner prefix (derived from region if not set).
         single_region: Whether to use the single region prefix (e.g. 'dep_ls_geomad') or the generic many-region
           prefix (e.g. 'ls_geomad').
@@ -321,7 +320,7 @@ def index_to_stac_geoparquet(
     store = rustac.store.S3Store(
         bucket, credential_provider=get_credential_provider()
     )  # TODO: Fix type of rustac.store
-    geomad_stac_geoparquet_url = get_stac_geoparquet_url(bucket, parquet_key)
+    geomad_stac_geoparquet_url = f"{get_pathstyle_url_base(bucket)}/{parquet_key}"
     logger.info(f"Writing combined STAC-Geoparquet ({len(all_docs)} items) to {geomad_stac_geoparquet_url}")
     write_sync(parquet_key, all_docs, store=store)
     logger.info(f"Done. Wrote {len(all_docs)} items to {geomad_stac_geoparquet_url}")
