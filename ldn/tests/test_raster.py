@@ -14,7 +14,7 @@ from odc.geo.geobox import GeoBox
 from odc.geo.xr import assign_crs, xr_zeros
 from planetary_computer import sign_url
 from pyproj import Geod, Transformer
-from pystac import Asset, Item, ItemCollection
+from pystac import Asset, Item, ItemCollection, Link
 from pystac.extensions.projection import ProjectionExtension
 from scipy.ndimage import generic_filter
 
@@ -34,6 +34,7 @@ from ldn.raster import (
     _safe_divide,
     _scale_offset_landsat,
     _set_asset_titles,
+    _set_collection,
     build_pipeline_components,
     crop_to_geobox,
     load_across_antimeridian,
@@ -633,3 +634,16 @@ def test_set_asset_titles():
         "gap_filled": "Gap-fill source year offset",
         "other": "Kept",
     }
+
+
+def test_set_collection():
+    """The item's collection and its link are replaced, not added to."""
+    item = Item("t", None, None, datetime(2020, 6, 30), {}, collection="dep_ls_lulc")
+    item.add_link(Link("collection", "https://example.com/collections/dep_ls_lulc"))
+
+    _set_collection(item, "ls_lulc", "https://example.com/ls_lulc/collection.json")
+
+    assert item.collection_id == "ls_lulc"
+    assert [link.href for link in item.links if link.rel == "collection"] == [
+        "https://example.com/ls_lulc/collection.json"
+    ]

@@ -29,6 +29,7 @@ from ldn.utils import (
     is_bucket_source_coop,
     owner_for_region,
     parse_tile_id,
+    source_coop_collection,
 )
 
 geomad_app = typer.Typer()
@@ -282,6 +283,7 @@ def run(
                 logger=logger,
                 writer=writer,
                 stac_creator=stac_creator,
+                collection=source_coop_collection(sensor, GEOMAD_DATASET_ID) if _is_source_coop else None,
             ).run()
             logger.info(
                 f"Completed processing. Wrote {len(paths)} files to {itempath.stac_path(tile_id_tuple, absolute=True)}"

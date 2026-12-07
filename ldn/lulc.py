@@ -50,6 +50,7 @@ from ldn.utils import (
     is_bucket_source_coop,
     owner_for_region,
     parse_tile_id,
+    source_coop_collection,
 )
 
 logger = logging.getLogger(__name__)
@@ -628,6 +629,7 @@ def run_classify_task(
                 logger=logger,
                 writer=writer,
                 stac_creator=stac_creator,
+                collection=source_coop_collection(sensor, LULC_DATASET_ID) if _is_source_coop else None,
             ).run()
             logger.info(
                 f"Completed processing. Wrote {len(paths)} files to {itempath.stac_path(tile_id_tuple, absolute=True)}"

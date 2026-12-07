@@ -229,6 +229,15 @@ def source_coop_prefix(dataset_id: Literal["geomad", "lulc"]) -> str:
         return SOURCE_COOP_PREFIX_LULC
 
 
+def source_coop_collection(sensor: str, dataset: Literal["geomad", "lulc"]) -> tuple[str, str]:
+    """ID and URL of a dataset's Source.Coop collection, a static file for both regions.
+
+    e.g. ('ls_lulc', 'https://data.source.coop/auspatious/lulc-sids/ls_lulc/collection.json')
+    """
+    collection_id = f"{sensor}_{dataset}"
+    return collection_id, f"{SOURCE_COOP_URL}/{source_coop_prefix(dataset)}/{collection_id}/collection.json"
+
+
 def version_for_dataset(
     dataset: Literal["geomad", "lulc"],
     geomad_version: str,

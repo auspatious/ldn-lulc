@@ -725,6 +725,17 @@ def _set_asset_titles(item: Item) -> None:
         asset.title = titles.get(name, asset.title)
 
 
+def _set_collection(item: Item, collection_id: str, href: str) -> None:
+    """Set a STAC item's collection and its link, in place.
+
+    dep-tools links each item to its prefix's collection in a STAC API (e.g. 'dep_ls_lulc'). This overrides it where the
+    collection is elsewhere, e.g. Source.Coop's static file for both regions.
+    """
+    item.collection_id = collection_id
+    item.remove_links("collection")
+    item.add_link(Link("collection", href, media_type="application/json"))
+
+
 # Shared by both GeoMAD creation and LULC classification tasks.
 class AwsStacTask(AreaTask):
     """Area task with search + STAC creation/writing for AWS workflows."""
@@ -742,6 +753,7 @@ class AwsStacTask(AreaTask):
         writer: AwsDsCogWriter,
         stac_creator: StacCreator,
         update_item: Callable[[Item], None] | None = None,
+        collection: tuple[str, str] | None = None,
         used_items: Callable[[ItemCollection], list[Item]] | None = None,
         logger: logging.Logger = logger,
     ):
@@ -751,6 +763,7 @@ class AwsStacTask(AreaTask):
         self.processing_software = processing_software
         self.providers = providers
         self.update_item = update_item
+        self.collection = collection
         self.used_items = used_items
         self.stac_creator = stac_creator
         self.stac_writer = AwsStacWriter(itempath)
@@ -769,6 +782,8 @@ class AwsStacTask(AreaTask):
         stac_item.geometry = _antimeridian_safe_geometry(self.area, stac_item.geometry)
         _add_processing_extension(stac_item, self.processing_software, self.providers)
         _set_asset_titles(stac_item)
+        if self.collection is not None:
+            _set_collection(stac_item, *self.collection)
         stac_item.add_link(visualisation_link())
         # Link to the input items used (Landsat scenes for GeoMAD, GeoMAD items for LULC). Called after processing,
         # because only the processor knows which items it used.

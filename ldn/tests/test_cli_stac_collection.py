@@ -7,7 +7,7 @@ from pystac import Asset, Extent, Item, ItemCollection, SpatialExtent, TemporalE
 
 from ldn.cli_stac_collection import _run_create_collection, create_collection
 from ldn.lulc import _add_lulc_stac_metadata
-from ldn.utils import LULC_NODATA
+from ldn.utils import LULC_NODATA, source_coop_collection
 
 
 @pytest.mark.parametrize("source_coop,host", [(True, "Source Cooperative"), (False, "Digital Earth Pacific")])
@@ -40,7 +40,7 @@ def test_lulc_collection_classes_match_the_items():
 
 
 def test_source_coop_collection_key_and_self_link(monkeypatch):
-    """Source.Coop's collection is a static file in its product folder, which its self link points to."""
+    """Source.Coop's collection is a static file in its product folder, which its self link and items point to."""
     item = Item("dep_ls_lulc_066_021_2020", None, [0, 0, 1, 1], datetime(2020, 6, 30), {})
     monkeypatch.setattr("ldn.cli_stac_collection.load_stac_geoparquet_features", lambda b, k: ItemCollection([item]))
     puts = []
@@ -53,4 +53,6 @@ def test_source_coop_collection_key_and_self_link(monkeypatch):
     [put] = puts
     assert put["Key"] == "auspatious/lulc-sids/ls_lulc/collection.json"
     links = json.loads(put["Body"])["links"]
-    assert next(link["href"] for link in links if link["rel"] == "self") == f"https://data.source.coop/{put['Key']}"
+    self_href = next(link["href"] for link in links if link["rel"] == "self")
+    # Items link to the same URL (see AwsStacTask).
+    assert self_href == f"https://data.source.coop/{put['Key']}" == source_coop_collection("ls", "lulc")[1]

@@ -32,6 +32,7 @@ from ldn.utils import (
     get_stac_geoparquet_key,
     is_bucket_source_coop,
     load_stac_geoparquet_features,
+    source_coop_collection,
     source_coop_prefix,
     version_for_dataset,
 )
@@ -161,12 +162,11 @@ def create_collection(
     key = f"{_dataset_prefix}/collection.json"
     if _is_source_coop:
         key = f"{source_coop_prefix(dataset)}/{key}"
-    # Source.Coop's collection is the static file written here.
-    file_url = f"{get_public_url_base(bucket)}/{key}"
 
     collection.remove_links("root")
     collection.remove_links("self")
-    collection.set_self_href(file_url if _is_source_coop else collection_url_root)
+    # Source.Coop's collection is the static file written here, which its items link to.
+    collection.set_self_href(source_coop_collection(sensor, dataset)[1] if _is_source_coop else collection_url_root)
     collection.add_link(visualisation_link())
     # DEP serves its collections from a STAC API. Source.Coop's is a static file.
     if not _is_source_coop:
@@ -189,4 +189,4 @@ def create_collection(
         # Writes: https://dep-public-staging.s3.us-west-2.amazonaws.com/dep_ls_geomad/collection.json
         # TODO: update https://github.com/digitalearthpacific/dep-stac/blob/main/dep_collections/dep_ls_geomad.py
     else:
-        print(f"Wrote collection to {file_url}")
+        print(f"Wrote collection to {collection.get_self_href()}")
