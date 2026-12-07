@@ -37,11 +37,13 @@ spec:
       - name: image-tag
         value: "0.3.0"
       - name: lulc-version
-        value: "0-3-0" # LULC and geomad versions are not synced, just happen to be the same currently.
+        value: "0-3-0"
       - name: geomad-version
         value: "0-2-1"
       - name: geomad-bucket
-        value: "us-west-2.opendata.source.coop" # Source Coop bucket has both regions' geomad
+        # value: "dep-public-staging" # DEP Staging
+        # value: "dep-public-data" # DEP Prod
+        value: "us-west-2.opendata.source.coop" # Source.Coop
       - name: output-bucket
         # value: "dep-public-staging" # DEP Staging
         # value: "dep-public-data" # DEP Prod
@@ -49,8 +51,9 @@ spec:
       - name: region
         value: "all" # "all", "pacific", or "non-pacific"
       - name: years
-        # value: "2000-2025"
-        value: "2000,2010,2020" # Only used by print-tasks, which is off for the test tile run.
+        # value: "2000"
+        value: "2000-2025"
+        # value: "2000,2010,2020" # Only used by print-tasks
       - name: model-path
         value: "https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop/auspatious/lulc-sids/ls_lulc/models/0-3-0/lulc_random_forest_model.joblib"
         # value: "https://dep-public-staging.s3.us-west-2.amazonaws.com/dep_ls_lulc/models/0-3-0/lulc_random_forest_model.joblib"
@@ -83,7 +86,7 @@ spec:
                 - name: region
                   value: "{{item.region}}"
             withParam: "{{ tasks.print-tasks.outputs.parameters.tasks }}"
-            # withParam: '[{"id": "085_026","year": "2025","region": "pacific"}]'
+            # withParam: '[{"id": "138_129","year": "2005","region": "non-pacific"},{"id": "071_016","year": "2000","region": "pacific"}]'
 
 
     - name: print-tasks
@@ -145,13 +148,13 @@ spec:
         imagePullPolicy: IfNotPresent
         resources:
           requests:
-            # v0-2-0 test tiles were measured to run at around 24Gi of memory
-            memory: 24Gi
-            # Dask (2 workers x 2 threads) and the random forest (n_jobs=-1) both use this CPU limit.
-            cpu: 4
-            ephemeral-storage: 8Gi
+            # v0-3-0 measured a few tile-years. Max memory observed was 13.1GB
+            memory: 14Gi
+            # Dask (2 workers x 4 threads) and the random forest (n_jobs=-1) both use this CPU limit.
+            cpu: 3500m # pods sit at ~1 core for the 1.5-2min data load
+            ephemeral-storage: 0.5Gi
           limits:
-            memory: 28Gi
+            memory: 20Gi
             cpu: 4
         # dep:run_id in the STAC items. Argo only sets ARGO_WORKFLOW_NAME in this container from v4.1 (DEP runs v3.7).
         env:
@@ -184,7 +187,7 @@ spec:
           - --n-workers
           - "2"
           - --threads-per-worker
-          - "2"
+          - "4"
           - --xy-chunk-size
           - "1024"
           - --gap-fill-years

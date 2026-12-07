@@ -170,7 +170,7 @@ print-tasks-lulc-2000-non-pacific:
 # Classify all test tiles for 2020, the year of the test labels (score with notebooks/LULC_Testing/LULC_Test.ipynb).
 # Pacific GeoMAD is read from dep_ls_geomad and written to dep_ls_lulc. Non-Pacific GeoMAD is read from the
 # many-region index on Source.Coop and written to ci_ls_lulc.
-# Use local model to avoid 650 MB download from S3 per tile
+# Use local model to avoid ~580 MB download from S3 per tile
 lulc-predict-test:
 	for site in $(TEST_TILES); do \
 		tile_id=$$(echo $$site | cut -d: -f1); \
@@ -211,7 +211,7 @@ collection-lulc:
 
 #### End-to-end tests
 # Manual checks: decimated tiles with a throwaway version, through GeoMAD, its index, LULC and its index.
-E2E_VERSION ?= e2e-$(USER)-0-2-2
+E2E_VERSION ?= e2e-$(USER)-0-3-0
 E2E_PACIFIC_TILE ?= 066_021
 E2E_NON_PACIFIC_TILE ?= 119_126
 # Set to --overwrite to run again over existing outputs.

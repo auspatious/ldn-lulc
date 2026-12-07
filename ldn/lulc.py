@@ -469,7 +469,7 @@ def run_classify_task(
         tile_id_tuple,
         gap_fill_years,
     )
-    # Before downloading the model (~650 MB), so a missing GeoMAD index or item fails fast. The task reuses the result.
+    # Before downloading the model (~580 MB), so a missing GeoMAD index or item fails fast. The task reuses the result.
     searcher.search()
 
     # After the overwrite check, so skipped tasks don't download the model.
