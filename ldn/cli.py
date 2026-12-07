@@ -4,12 +4,12 @@ import logging
 import sys
 from typing import Annotated, Literal
 
+import obstore
 import typer
 from dep_tools.aws import s3_store
 from dep_tools.stac_geoparquet import PARQUET_MEDIA_TYPE, read_stac_items, write_stac_geoparquet
 
 from ldn import get_version
-from ldn.aws import s3_client
 from ldn.cli_geomad import geomad_app
 from ldn.cli_grid import cli_grid_app
 from ldn.cli_stac_collection import collection_app
@@ -71,31 +71,23 @@ def version() -> None:
     return
 
 
-def _find_stac_items_s3(
-    bucket: str,
-    prefix: str,
-) -> list[str]:
-    """List S3 keys ending in suffix under bucket/prefix.
+def _find_stac_items(bucket: str, prefix: str) -> set[str]:
+    """Keys of the STAC items under a prefix in the bucket.
 
     Args:
         bucket: S3 bucket name.
         prefix: Key prefix to search under.
 
     Returns:
-        List of S3 keys (no bucket or prefix) that match.
+        S3 keys (no bucket) ending in .stac-item.json.
     """
-    suffix = ".stac-item.json"
-    chunk_size = 200
-    paginator = s3_client.get_paginator("list_objects_v2")
-
-    matches: list[str] = []
-    for page in paginator.paginate(Bucket=bucket, Prefix=prefix, PaginationConfig={"PageSize": chunk_size}):
-        for obj in page.get("Contents", []):
-            key = obj["Key"]
-            if key.endswith(suffix):
-                matches.append(key)
-
-    return matches
+    store = s3_store(bucket, BUCKET_REGION)
+    return {
+        meta["path"]
+        for batch in obstore.list(store, prefix)
+        for meta in batch
+        if meta["path"].endswith(".stac-item.json")
+    }
 
 
 # _find_existing_tasks should be updated to use the same read logic for all buckets (with auth).
@@ -133,8 +125,7 @@ def _find_existing_tasks(
         if _is_bucket_source_coop and sc_prefix:
             s3_prefix = f"{sc_prefix}/{s3_prefix}"
         logger.info(f"For region {region_owner}, finding STAC items under prefix: {s3_prefix}")
-        keys = _find_stac_items_s3(bucket, s3_prefix)
-        existing_keys[f"{bucket}/{region_owner}"] = set(keys)
+        existing_keys[f"{bucket}/{region_owner}"] = _find_stac_items(bucket, s3_prefix)
 
     total_existing = sum(len(v) for v in existing_keys.values())
     logger.info(

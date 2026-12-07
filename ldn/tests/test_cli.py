@@ -47,7 +47,7 @@ def test_cli_help_works_without_aws_credentials():
 
 
 class TestPrintTasks:
-    """print-tasks on a moto bucket where one tile has already been processed for 2020."""
+    """print-tasks on a local folder standing in for the bucket, where one tile has already been processed for 2020."""
 
     @pytest.mark.parametrize(
         "args,bucket,existing_key",
@@ -81,14 +81,14 @@ class TestPrintTasks:
         ],
         ids=["source coop", "dep", "non-pacific owner", "owner override", "lulc"],
     )
-    def test_skips_existing(self, s3, create_bucket, monkeypatch, args, bucket, existing_key):
+    def test_skips_existing(self, tmp_path, monkeypatch, args, bucket, existing_key):
         """Only the tile and year whose STAC item exists (at a key written out here, not built by ldn) is skipped."""
-        monkeypatch.setattr("ldn.cli.s3_client", s3)
+        monkeypatch.setattr("ldn.cli.s3_store", lambda *_, **__: LocalStore(tmp_path / bucket))
         monkeypatch.setattr(
             "ldn.cli.get_grid_tiles", lambda format, grids, overwrite: [((66, 22), grids), ((67, 22), grids)]
         )
-        create_bucket(bucket)
-        s3.put_object(Bucket=bucket, Key=existing_key)
+        (tmp_path / bucket / existing_key).parent.mkdir(parents=True)
+        (tmp_path / bucket / existing_key).write_text("{}")
 
         result = runner.invoke(app, ["print-tasks", "--years", "2020,2021", *args])
 
