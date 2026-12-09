@@ -34,7 +34,7 @@ spec:
       - name: image-name
         value: "ghcr.io/auspatious/ldn-lulc"
       - name: image-tag
-        value: "0.3.0"
+        value: "0.3.1"
       - name: split
         value: "train" # "train" or "test"
       - name: years
@@ -44,6 +44,10 @@ spec:
         value: "0-3-0"
       - name: geomad-version
         value: "0-2-1"
+      - name: geomad-bucket
+        # value: "dep-public-staging" # DEP Staging (Pacific only)
+        # value: "dep-public-data" # DEP Prod (Pacific only)
+        value: "us-west-2.opendata.source.coop" # Source.Coop
       - name: output-bucket
         # value: "dep-public-staging" # DEP Staging
         # value: "dep-public-data" # DEP Prod
@@ -148,13 +152,13 @@ spec:
         imagePullPolicy: IfNotPresent
         resources:
           requests:
-            memory: 24Gi
+            memory: 8Gi
             cpu: 1
           limits:
-            memory: 28Gi
+            memory: 10Gi
             cpu: 2
         command: [ldn]
-        # GeoMAD for both regions from the index on Source.Coop. Written to the output bucket's LULC collection folder:
+        # GeoMAD from the GeoMAD bucket's index. Written to the output bucket's LULC collection folder:
         # ls_lulc on Source.Coop, dep_ls_lulc in DEP's buckets.
         args:
           - training
@@ -174,7 +178,7 @@ spec:
           - --geomad-version
           - "{{ workflow.parameters.geomad-version }}"
           - --geomad-bucket
-          - "us-west-2.opendata.source.coop"
+          - "{{ workflow.parameters.geomad-bucket }}"
           - --output-bucket
           - "{{ workflow.parameters.output-bucket }}"
           - --split

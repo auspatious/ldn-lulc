@@ -106,6 +106,11 @@ def test_model_stac_item():
         "model": f"{url}/lulc_random_forest_model.joblib",
         "confusion_matrix": f"{url}/confusion_matrix.png",
     }
+    assert item.collection_id == "ls_lulc"
+    assert (
+        item.get_single_link("collection").href
+        == "https://data.source.coop/auspatious/lulc-sids/ls_lulc/collection.json"
+    )
     assert (item.common_metadata.start_datetime, item.common_metadata.end_datetime) == (
         datetime(2020, 1, 1, tzinfo=UTC),
         datetime(2021, 12, 31, tzinfo=UTC),

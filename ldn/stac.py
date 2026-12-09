@@ -36,8 +36,10 @@ from sklearn.ensemble import RandomForestClassifier
 from ldn.typology import classes_flipped, rgba_lookup, stac_classes
 from ldn.utils import (
     BUCKET_REGION,
+    LULC_DATASET_ID,
     LULC_NODATA,
     REFLECTANCE_BANDS,
+    SENSOR,
     LdnError,
     build_prefix,
     collection_id,
@@ -171,6 +173,16 @@ def set_collection(item: Item, collection_id: str, href: str) -> None:
     item.add_link(Link("collection", href, media_type="application/json"))
 
 
+def collection_href(bucket: str, sensor: str, dataset: Literal["geomad", "lulc"], url_root: str | None) -> str:
+    """URL of the bucket's STAC collection of a dataset.
+
+    Source.Coop's is a static file for both regions. DEP's is served by a STAC API (url_root, default the bucket).
+    """
+    if is_bucket_source_coop(bucket):
+        return source_coop_collection(sensor, dataset)[1]
+    return f"{product_url(bucket, dataset, url_root)}/collections/{collection_id(bucket, sensor, dataset)}"
+
+
 def geomad_thumbnail(data: xr.Dataset) -> xr.DataArray:
     """True colour RGBA of a GeoMAD's geomedian, for its STAC item's thumbnail. Transparent where there's no data.
 
@@ -224,9 +236,10 @@ def model_item_id(version: str) -> str:
 def model_stac_item(model: RandomForestClassifier, bucket: str, version: str, metrics: dict) -> Item:
     """Build the STAC item for a LULC model version, next to the model in the bucket's LULC collection folder.
 
-    The hyperparameters, classes and feature importances come from the model. The training and test details are item
-    properties. The assets are the model and the test confusion matrix. The Machine Learning Model (MLM) extension isn't
-    used, because it doesn't fit a random forest on derived features (see the README).
+    It links to the bucket's LULC collection. The hyperparameters, classes and feature importances come from the model.
+    The training and test details are item properties. The assets are the model and the test confusion matrix. The
+    Machine Learning Model (MLM) extension isn't used, because it doesn't fit a random forest on derived features (see
+    the README).
 
     Args:
         model: Fitted classifier.
@@ -276,6 +289,11 @@ def model_stac_item(model: RandomForestClassifier, bucket: str, version: str, me
         },
     )
     item.set_self_href(f"{base}/{model_key(bucket, version, f'{model_item_id(version)}.stac-item.json')}")
+    set_collection(
+        item,
+        collection_id(bucket, SENSOR, LULC_DATASET_ID),
+        collection_href(bucket, SENSOR, LULC_DATASET_ID, None),
+    )
     return item
 
 
@@ -385,7 +403,7 @@ def write_collection(
     collection.remove_links("root")
     collection.remove_links("self")
     # Source.Coop's collection is the static file written here, which its items link to.
-    collection.set_self_href(source_coop_collection(sensor, dataset)[1] if _is_source_coop else collection_url_root)
+    collection.set_self_href(collection_href(bucket, sensor, dataset, url_root))
     collection.add_link(visualisation_link())
     collection.add_link(
         Link(
