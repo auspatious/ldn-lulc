@@ -11,11 +11,12 @@ from dep_tools.stac_utils import set_stac_properties
 from odc.algo import mask_cleanup
 from xarray import DataArray, Dataset
 
-from ldn.aws import configure_s3_access_profile
+from ldn.aws import configure_s3_requester_pays
 from ldn.grids import get_gridspec
 from ldn.pipeline import AwsStacTask, SkipTask, build_pipeline_components, run_task, task_geobox
 from ldn.stac import geomad_thumbnail
 from ldn.utils import (
+    EARTH_SEARCH_CATALOG,
     GEOMAD_DATASET_ID,
     GEOMAD_VERSION,
     LANDSAT_OFFSET,
@@ -32,7 +33,6 @@ from ldn.utils import (
 
 logger = logging.getLogger(__name__)
 
-USGS_CATALOG = "https://earth-search.aws.element84.com/v1"
 USGS_COLLECTION = "landsat-c2-l2"
 
 LANDSAT_BANDS = ["qa_pixel", "qa_radsat", *REFLECTANCE_BANDS]
@@ -344,7 +344,7 @@ def count_scenes(
     query = {} if include_t2 else {"landsat:collection_category": {"in": ["T1"]}}
 
     searcher = PystacSearcher(
-        catalog=USGS_CATALOG,
+        catalog=EARTH_SEARCH_CATALOG,
         collections=[USGS_COLLECTION],
         datetime=year,
         query=query,
@@ -450,7 +450,7 @@ def run_geomad_task(
         search_kwargs["max_items"] = 4  # Only need 3 but these get merged on solar day.
         n_workers, threads_per_worker, memory_limit = 1, 1, "1GB"
 
-    configure_s3_access_profile()  # Access must be configured here for Dask.
+    configure_s3_requester_pays()  # Access must be configured here for Dask.
 
     _is_source_coop = is_bucket_source_coop(output_bucket)
     collection_url_root = collection_url_root or f"{product_url(output_bucket, GEOMAD_DATASET_ID)}/collections"
@@ -473,7 +473,7 @@ def run_geomad_task(
 
     # Searcher finds STAC Items
     searcher = PystacSearcher(
-        catalog=USGS_CATALOG,
+        catalog=EARTH_SEARCH_CATALOG,
         collections=[USGS_COLLECTION],
         datetime=search_year,
         **search_kwargs,

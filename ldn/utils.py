@@ -135,6 +135,9 @@ LANDSAT_OFFSET = -0.2
 # All the buckets are in us-west-2. URLs use it, not the runner's AWS region.
 BUCKET_REGION = "us-west-2"
 
+# Element 84's STAC API, for Landsat and the Copernicus DEM.
+EARTH_SEARCH_CATALOG = "https://earth-search.aws.element84.com/v1"
+
 # Source.Coop's AWS bucket, with both regions.
 SOURCE_COOP_BUCKET = "us-west-2.opendata.source.coop"
 SOURCE_COOP_URL = "https://data.source.coop"  # Public URL. Just used for STAC metadata so users can read it easily.

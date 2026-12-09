@@ -501,7 +501,7 @@ set their buckets as workflow parameters.
 
 Each run uses one AWS identity from the standard credentials chain: an SSO profile locally, and the workflow's service
 account (`serviceAccountName`) in Argo. GeoMAD needs it to read Landsat (`usgs-landsat`, requester pays). LULC reads
-GeoMAD, the DEM and the model over https without credentials.
+GeoMAD and the model over https, and the DEM from its public S3 bucket, all without credentials.
 
 Locally, use the DEP staging account (`381491873269`) with the `SourceCoopDataWriter` role (see
 [DEP's AWS SSO docs](https://github.com/digitalearthpacific/internal-documentation/blob/main/technical/1-systems-access.md)):
