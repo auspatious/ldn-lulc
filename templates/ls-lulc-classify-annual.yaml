@@ -35,7 +35,7 @@ spec:
       - name: image-name
         value: "ghcr.io/auspatious/ldn-lulc"
       - name: image-tag
-        value: "0.3.1"
+        value: "0.3.2"
       - name: lulc-version
         value: "0-3-0"
       - name: geomad-version
