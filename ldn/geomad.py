@@ -16,6 +16,7 @@ from ldn.grids import get_gridspec
 from ldn.pipeline import AwsStacTask, SkipTask, build_pipeline_components, run_task, task_geobox
 from ldn.stac import geomad_thumbnail
 from ldn.utils import (
+    EARTH_SEARCH_CATALOG,
     GEOMAD_DATASET_ID,
     GEOMAD_VERSION,
     LANDSAT_OFFSET,
@@ -32,7 +33,6 @@ from ldn.utils import (
 
 logger = logging.getLogger(__name__)
 
-USGS_CATALOG = "https://earth-search.aws.element84.com/v1"
 USGS_COLLECTION = "landsat-c2-l2"
 
 LANDSAT_BANDS = ["qa_pixel", "qa_radsat", *REFLECTANCE_BANDS]
@@ -344,7 +344,7 @@ def count_scenes(
     query = {} if include_t2 else {"landsat:collection_category": {"in": ["T1"]}}
 
     searcher = PystacSearcher(
-        catalog=USGS_CATALOG,
+        catalog=EARTH_SEARCH_CATALOG,
         collections=[USGS_COLLECTION],
         datetime=year,
         query=query,
@@ -473,7 +473,7 @@ def run_geomad_task(
 
     # Searcher finds STAC Items
     searcher = PystacSearcher(
-        catalog=USGS_CATALOG,
+        catalog=EARTH_SEARCH_CATALOG,
         collections=[USGS_COLLECTION],
         datetime=search_year,
         **search_kwargs,

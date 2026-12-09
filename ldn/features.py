@@ -18,6 +18,7 @@ from scipy.ndimage import uniform_filter
 from shapely.geometry import box, shape
 
 from ldn.utils import (
+    EARTH_SEARCH_CATALOG,
     LANDSAT_OFFSET,
     LANDSAT_SCALE,
     MAD_BANDS,
@@ -173,8 +174,7 @@ FOCAL_FEATURES = (
 # including the focal pixel), so 7.
 FOCAL_PAD = max(_FOCAL_SIZES + _TPI_SIZES) // 2
 
-# Copernicus DEM collection on MS PC.
-DEM_CATALOG = "https://planetarycomputer.microsoft.com/api/stac/v1/"
+# Copernicus DEM collection on Earth Search. Its assets are in a public S3 bucket so read unsigned
 DEM_COLLECTION = "cop-dem-glo-30"
 # WGS84 with its prime meridian at 180, so a grid across the antimeridian is continuous.
 PM180_CRS = "+proj=longlat +datum=WGS84 +pm=180"
@@ -297,7 +297,7 @@ def _merge_geographic_halves(east: xr.Dataset, west: xr.Dataset) -> xr.Dataset:
 def _load_dem_terrain(geobox: GeoBox) -> xr.Dataset:
     """Load Copernicus DEM and compute elevation and slope.
 
-    Loads COP-DEM-GLO-30 from Planetary Computer on its native WGS84 grid (limited to the tile), computes terrain
+    Loads COP-DEM-GLO-30 from Earth Search on its native WGS84 grid (limited to the tile), computes terrain
     there (see _calculate_terrain_features), then reprojects to the target geobox with nearest resampling.
 
     Args:
@@ -306,7 +306,7 @@ def _load_dem_terrain(geobox: GeoBox) -> xr.Dataset:
     Returns:
         Dataset with elevation and slope variables.
     """
-    client = PyStacClient.open(DEM_CATALOG)
+    client = PyStacClient.open(EARTH_SEARCH_CATALOG)
 
     # AM-crossing-safe search.
     dem_items = search_across_180(geobox, client, collections=[DEM_COLLECTION])
@@ -343,7 +343,6 @@ def _load_dem_geographic(dem_items: ItemCollection, geobox: GeoBox) -> xr.DataAr
             stac_load(
                 dem_items,
                 geopolygon=area.footprint(WGS84),
-                patch_url=sign_url,
                 # Force lazy, one chunk per band. 1024 px chunks were 25-40% slower for a padded tile.
                 chunks={},
             )

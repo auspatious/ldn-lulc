@@ -25,6 +25,7 @@ from pystac import ItemCollection
 from pystac.client import Client
 from scipy.ndimage import minimum_filter
 
+from ldn.aws import configure_s3_unsigned
 from ldn.features import FOCAL_FEATURES, FOCAL_PAD, crop_to_geobox, load_across_antimeridian, make_features
 from ldn.grids import get_gadm, get_gridspec
 from ldn.lulc import GeomadSearcher
@@ -730,6 +731,7 @@ def run_training_data_task(
     if year != ANCHOR_YEAR and not object_exists(output_bucket, anchor_key):
         raise LdnError(f"No {ANCHOR_YEAR} samples at s3://{output_bucket}/{anchor_key}. Generate {ANCHOR_YEAR} first.")
 
+    configure_s3_unsigned()
     make_training_data(
         tile_id,
         year,

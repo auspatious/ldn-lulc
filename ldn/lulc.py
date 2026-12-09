@@ -18,7 +18,7 @@ from pystac import Item, ItemCollection
 from rustac import search_sync
 from sklearn.ensemble import RandomForestClassifier
 
-from ldn.aws import configure_s3_access_profile
+from ldn.aws import configure_s3_unsigned
 from ldn.features import FOCAL_PAD, crop_to_geobox, make_features
 from ldn.grids import get_gridspec
 from ldn.pipeline import AwsStacTask, build_pipeline_components, run_task, task_geobox
@@ -437,7 +437,7 @@ def run_classify_task(
     if integration_test:
         n_workers, threads_per_worker, memory_limit = 1, 1, "1GB"
 
-    configure_s3_access_profile()  # Access must be configured here for Dask.
+    configure_s3_unsigned()  # Access must be configured here for Dask.
 
     _is_source_coop = is_bucket_source_coop(output_bucket)
     collection_url_root = collection_url_root or f"{product_url(output_bucket, LULC_DATASET_ID)}/collections"
