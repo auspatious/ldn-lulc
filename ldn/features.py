@@ -190,9 +190,9 @@ def load_across_antimeridian(items: ItemCollection, geobox: GeoBox, resampling: 
     - A single WGS84 load spanning both sides covers almost the whole world, which runs out of memory.
 
     So for geographic sources (EPSG:4326: Copernicus DEM GLO-30, ESA WorldCover and ESA CCI) this loads the east and
-    west halves separately in WGS84 (_load_halves) and joins them into one continuous grid in a WGS84 CRS with its
-    prime meridian at 180 (`+pm=180`, see _merge_geographic_halves), which odc.reproject handles normally. The usual
-    alternative, the PROJ "+over" flag (longitudes beyond ±180), isn't supported by odc.
+    west halves separately in WGS84 (_load_geographic_across_180) and joins them into one continuous grid in a WGS84
+    CRS with its prime meridian at 180 (`+pm=180`, see _merge_geographic_halves), which odc.reproject handles normally.
+    The usual alternative, the PROJ "+over" flag (longitudes beyond ±180), isn't supported by odc.
 
     Projected sources (Impact Observatory, in a UTM zone on each side, e.g. EPSG:32760 and EPSG:32601) don't wrap at
     ±180, so they load onto the geobox directly.
@@ -212,7 +212,7 @@ def load_across_antimeridian(items: ItemCollection, geobox: GeoBox, resampling: 
         Dataset on the geobox.
 
     Raises:
-        LdnError: If either side of the antimeridian has no items.
+        LdnError: If neither side of the antimeridian has items.
     """
     # The items' native CRS decides the path. Loading items in a projected CRS straight onto the geobox works (their
     # coordinates don't wrap), and splitting them would fail: Impact Observatory's UTM footprints span -180 to 180, so
@@ -220,13 +220,14 @@ def load_across_antimeridian(items: ItemCollection, geobox: GeoBox, resampling: 
     # squeeze drops the time dimension: the items are one product for one year, so it has length 1.
     if not all(CRS(ProjectionExtension.ext(item).crs_string).geographic for item in items):
         return stac_load(items, geobox=geobox, chunks={}, resampling=resampling, patch_url=sign_url).squeeze(drop=True)
-    return _merge_geographic_halves(*_load_halves(items, geobox, resampling)).odc.reproject(
-        geobox, resampling=resampling
-    )
+    return _load_geographic_across_180(items, geobox, resampling).odc.reproject(geobox, resampling=resampling)
 
 
-def _load_halves(items: ItemCollection, geobox: GeoBox, resampling: str) -> tuple[xr.Dataset, xr.Dataset]:
-    """Load the east and west sides of a geobox that crosses the antimeridian in WGS84.
+def _load_geographic_across_180(items: ItemCollection, geobox: GeoBox, resampling: str) -> xr.Dataset:
+    """Load the east and west sides of a geobox that crosses the antimeridian in WGS84, joined if both have items.
+
+    Copernicus DEM and ESA WorldCover have no tiles where it is all ocean, so one side can have no items. Then only the
+    other side is loaded, and the empty side is nodata once reprojected, like any other missing tile.
 
     Args:
         items: EPSG:4326 STAC items covering the geobox.
@@ -234,21 +235,17 @@ def _load_halves(items: ItemCollection, geobox: GeoBox, resampling: str) -> tupl
         resampling: Resampling method, passed to stac_load.
 
     Returns:
-        East and west datasets, without a time dimension.
+        Dataset with x (longitude) and y (latitude) dimensions and no time dimension. Longitudes are relative to 180
+        (see _merge_geographic_halves) if both sides have items.
 
     Raises:
-        LdnError: If either side of the antimeridian has no items.
+        LdnError: If neither side of the antimeridian has items.
     """
     sides = [box(*bbox) for bbox in bbox_across_180(geobox)]
     # Each side loads the items whose footprint intersects it. An EPSG:4326 item's footprint can't cross ±180, so it
     # can't intersect both sides.
-    east_items, west_items = ([item for item in items if shape(item.geometry).intersects(side)] for side in sides)
-    if not east_items or not west_items:
-        raise LdnError(
-            f"Expected to load 2 halves across the antimeridian but got {len(east_items)} east and "
-            f"{len(west_items)} west items. Check the tile geometry and item coverage."
-        )
-    east, west = (
+    items_by_side = [[item for item in items if shape(item.geometry).intersects(side)] for side in sides]
+    halves = [
         stac_load(
             side_items,
             geopolygon=GeoDataFrame(geometry=[side], crs=WGS84),
@@ -256,9 +253,15 @@ def _load_halves(items: ItemCollection, geobox: GeoBox, resampling: str) -> tupl
             resampling=resampling,
             patch_url=sign_url,
         ).squeeze(drop=True)  # Remove time (length 1).
-        for side_items, side in zip([east_items, west_items], sides, strict=True)
-    )
-    return east, west
+        for side_items, side in zip(items_by_side, sides, strict=True)
+        if side_items
+    ]
+    if not halves:
+        raise LdnError("No items on either side of the antimeridian. Check the tile geometry and item coverage.")
+    if len(halves) == 1:
+        logger.info("Only one side of the antimeridian has items, so the other side is nodata")
+        return halves[0].rename(longitude="x", latitude="y")
+    return _merge_geographic_halves(*halves)
 
 
 def _merge_geographic_halves(east: xr.Dataset, west: xr.Dataset) -> xr.Dataset:
@@ -331,13 +334,13 @@ def _load_dem_geographic(dem_items: ItemCollection, geobox: GeoBox) -> xr.DataAr
 
     Returns:
         Computed elevation DataArray with x (longitude) and y (latitude) coordinates in degrees. Antimeridian-crossing
-        tiles use longitudes relative to 180 (see _merge_geographic_halves).
+        tiles with DEM items on both sides use longitudes relative to 180 (see _merge_geographic_halves).
     """
     # 2 pixels of margin so gradients at the tile edge use real neighbours.
     area = geobox.pad(2)
     if isinstance(bbox_across_180(area), tuple):
         logger.info("Tile crosses the antimeridian, loading each side and joining them")
-        dem = _merge_geographic_halves(*_load_halves(dem_items, area, "nearest"))
+        dem = _load_geographic_across_180(dem_items, area, "nearest")
     else:
         dem = (
             stac_load(

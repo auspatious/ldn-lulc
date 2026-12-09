@@ -269,14 +269,9 @@ def _item(west: float, east: float, crs: str) -> Item:
     return item
 
 
-@pytest.mark.parametrize(
-    "items",
-    [[], [_item(179.0, 180.0, "EPSG:4326")], [_item(-180.0, -179.0, "EPSG:4326")]],
-    ids=["no items", "east only", "west only"],
-)
-def test_load_across_antimeridian_raises_without_items_on_both_sides(items):
-    with patch("ldn.features.stac_load") as mock_load, pytest.raises(LdnError, match="Expected to load 2 halves"):
-        load_across_antimeridian(items, _am_geobox(), "bilinear")
+def test_load_across_antimeridian_raises_without_items():
+    with patch("ldn.features.stac_load") as mock_load, pytest.raises(LdnError, match="No items on either side"):
+        load_across_antimeridian([], _am_geobox(), "bilinear")
     mock_load.assert_not_called()
 
 
@@ -337,6 +332,25 @@ def test_load_across_antimeridian_has_no_gap_where_both_halves_have_a_180_column
         result = load_across_antimeridian(items, geobox, "bilinear")
     assert result["data"].shape == geobox.shape
     np.testing.assert_array_equal(result["data"].values, 100.0)
+
+
+@pytest.mark.parametrize("east_has_items", [True, False], ids=["east only", "west only"])
+def test_load_across_antimeridian_loads_one_side_when_the_other_has_no_items(east_has_items):
+    """Copernicus DEM has no tiles where it is all ocean, e.g. east of 180 on tile 066_023. That side is nodata."""
+    geobox = _am_geobox()
+    east, west = (_item(179.0, 180.0, "EPSG:4326"), _EAST), (_item(-180.0, -179.0, "EPSG:4326"), _WEST)
+    item, half = east if east_has_items else west
+    with patch("ldn.features.stac_load") as mock_load:
+        mock_load.return_value.squeeze.return_value = half
+        result = load_across_antimeridian([item], geobox, "bilinear")
+    assert mock_load.call_args.args[0] == [item]
+    assert result["data"].shape == geobox.shape
+    # The loaded side has data and the other is nodata, split at the antimeridian (the middle of _am_geobox).
+    loaded, empty = (slice(None, geobox.width // 2 - 1), slice(geobox.width // 2 + 1, None))
+    if not east_has_items:
+        loaded, empty = empty, loaded
+    assert (result["data"].values[:, loaded] == 100.0).all()
+    assert np.isnan(result["data"].values[:, empty]).all()
 
 
 def _stac_items(n: int) -> list:
