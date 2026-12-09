@@ -11,7 +11,7 @@ from dep_tools.stac_utils import set_stac_properties
 from odc.algo import mask_cleanup
 from xarray import DataArray, Dataset
 
-from ldn.aws import configure_s3_access_profile
+from ldn.aws import configure_s3_requester_pays
 from ldn.grids import get_gridspec
 from ldn.pipeline import AwsStacTask, SkipTask, build_pipeline_components, run_task, task_geobox
 from ldn.stac import geomad_thumbnail
@@ -450,7 +450,7 @@ def run_geomad_task(
         search_kwargs["max_items"] = 4  # Only need 3 but these get merged on solar day.
         n_workers, threads_per_worker, memory_limit = 1, 1, "1GB"
 
-    configure_s3_access_profile()  # Access must be configured here for Dask.
+    configure_s3_requester_pays()  # Access must be configured here for Dask.
 
     _is_source_coop = is_bucket_source_coop(output_bucket)
     collection_url_root = collection_url_root or f"{product_url(output_bucket, GEOMAD_DATASET_ID)}/collections"
