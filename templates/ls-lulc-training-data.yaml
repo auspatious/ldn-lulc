@@ -34,7 +34,7 @@ spec:
       - name: image-name
         value: "ghcr.io/auspatious/ldn-lulc"
       - name: image-tag
-        value: "0.3.0"
+        value: "0.3.1"
       - name: split
         value: "train" # "train" or "test"
       - name: years
