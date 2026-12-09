@@ -91,13 +91,8 @@ spec:
         imagePullPolicy: IfNotPresent
         resources:
           requests:
-            # Requesting a lot of resources for this simple task
-            # This is a scheduling trick, if print-tasks requests small, karpenter would
-            # provision a small node first (c6.xlarge/large), then process geomad can't fit
-            # and has to wait for another node to come up. Not critical, just saves a few minutes
-            # of waiting between tasks.
-            memory: 10Gi
-            cpu: 3
+            memory: 2Gi
+            cpu: 500m
         command: [sh, -c]
         args:
           - |

@@ -51,9 +51,10 @@ spec:
       - name: region
         value: "all" # "all", "pacific", or "non-pacific"
       - name: years
-        # value: "2000"
-        value: "2000-2025"
-        # value: "2000,2010,2020" # Only used by print-tasks
+        # Running 9 years kills the controller. Trying with 6. 6 works, could try 7 or 8.
+        value: "2000-2005"
+        # value: "2006-2011"
+        # value: "2012-2017"
       - name: model-path
         value: "https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop/auspatious/lulc-sids/ls_lulc/models/0-3-0/lulc_random_forest_model.joblib"
         # value: "https://dep-public-staging.s3.us-west-2.amazonaws.com/dep_ls_lulc/models/0-3-0/lulc_random_forest_model.joblib"
@@ -95,17 +96,9 @@ spec:
         image: "{{ workflow.parameters.image-name }}:{{ workflow.parameters.image-tag }}"
         imagePullPolicy: IfNotPresent
         resources:
-          # Requesting a lot of resources for this simple task
-          # This is a scheduling trick, if print-tasks requests small, karpenter would
-          # provision a small node first (c6.xlarge/large), then process geomad can't fit
-          # and has to wait for another node to come up. Not critical, just saves a few minutes
-          # of waiting between tasks.
           requests:
-            memory: 24Gi
-            cpu: 1
-          limits:
-            memory: 28Gi
-            cpu: 2
+            memory: 2Gi
+            cpu: 500m
         command: [sh, -c]
         args:
           - |
