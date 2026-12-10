@@ -15,14 +15,14 @@ authors = [
     { name = "Will Jones", email = "will@auspatious.com" },
 ]
 dependencies = [
-    "affine>=3.0.0,<4.0.0",
+    "affine>=3.0.1,<4.0.0",
     "antimeridian>=0.5.0,<0.6.0",
     "dask[distributed]>=2026.11.0",
     "datacube-compute",
     "dep-tools",
-    "geopandas>=1.2.0,<2.0.0",
+    "geopandas>=1.2.1,<2.0.0",
     "joblib>=1.6.0,<2.0.0",
-    "numpy>=2.5.2,<3.0.0",
+    "numpy>=2.5.5,<3.0.0",
     "obstore>=0.12.1,<0.13.0",
     "odc-algo>=1.1.1,<2.0.0",
     "odc-geo>=0.5.4,<0.6.0",
@@ -30,11 +30,11 @@ dependencies = [
     "pandas>=3.1.2,<4.0.0",
     "planetary-computer>=1.0.0,<2.0.0",
     "pystac>=1.16.1,<2.0.0",
-    "pystac-client>=0.9.0",
-    "pyyaml>=6.0.3,<7.0.0",
+    "pystac-client>=0.9.1",
+    "pyyaml>=6.0.4,<7.0.0",
     "rustac>=0.9.19,<0.10.0",
     "scikit-learn>=1.9.0,<1.10.0", # Upgrading this means retraining model
-    "scipy>=1.18.0,<2.0.0",
+    "scipy>=1.18.1,<2.0.0",
     "shapely>=2.1.2,<3.0.0",
     "typer>=0.29.3,<0.30.0",
     "xarray>=2026.9.0",
@@ -59,7 +59,7 @@ dev = [
     "matplotlib>=3.11.2,<4.0.0",
     "matplotlib-scalebar>=0.9.0,<0.10.0",
     "pre-commit>=4.7.0,<5.0.0",
-    "pyproj>=3.7.2,<4.0.0",
+    "pyproj>=3.8.0,<4.0.0",
     "pytest>=9.2.0,<10.0.0",
     "ruff==0.17.6", # Exact: versions change rules. Keep in sync with .pre-commit-config.yaml.
 ]
