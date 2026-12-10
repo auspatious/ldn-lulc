@@ -87,8 +87,7 @@ ALL_COUNTRIES = {**SIDS_COUNTRIES_AND_CODES, **DEP_COUNTRIES_AND_CODES}
 NON_DEP_COUNTRIES = {k: v for k, v in SIDS_COUNTRIES_AND_CODES.items() if k not in DEP_COUNTRIES_AND_CODES}
 
 
-# TODO: Is GEOMAD_VERSION 0-3-0 very different to 0-2-1? We have either of those in the different environments.
-GEOMAD_VERSION = "0-3-0"
+GEOMAD_VERSION = "0-4-0"
 # Keep LULC and MODEL versions aligned. TRAINING_DATA can be older when a model only removes features: model 0-2-2
 # reuses training data 0-2-1, which has the features it removed, and the training notebook drops them.
 LULC_VERSION = "0-3-0"
