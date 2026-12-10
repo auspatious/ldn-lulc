@@ -1,24 +1,9 @@
-"""Shared summary, plotting, and temporary single-obs GeoMAD helpers for cloud masking optimisation."""
+"""Shared summary and plotting helpers for cloud masking optimisation."""
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from datacube_compute import geomedian_with_mads as _geomedian_with_mads
 from xarray import Dataset
-
-
-def geomedian_with_mads(ds: Dataset, **geomad_options) -> Dataset:
-    """Drop-in geomedian_with_mads filling count == 1 reflectance while waiting for datacube-compute#14."""
-    drop = [v for v in ("qa_pixel", "qa_radsat") if v in ds.data_vars]
-    clean = ds.drop_vars(drop) if drop else ds
-    gm = _geomedian_with_mads(clean, **geomad_options)
-    single = gm["count"] == 1
-    single_obs = clean.max(dim="time")
-    filled = {}
-    for band in clean.data_vars:
-        filled[band] = gm[band].where(~single, other=single_obs[band])
-        filled[band].attrs = gm[band].attrs
-    return gm.assign(filled)
 
 
 def _valid_mask(ds: Dataset) -> np.ndarray:
