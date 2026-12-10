@@ -1,7 +1,7 @@
 import numpy as np
 import xarray as xr
 
-from ldn.geomad import LANDSAT_BANDS, GeoMADProcessor, mask_clouds
+from ldn.geomad import HIGH, LANDSAT_BANDS, LOW, MEDIUM, GeoMADProcessor, QaConfidence, QaFlag, mask_clouds
 
 EXPECTED_BANDS = [
     "nir08",
@@ -67,21 +67,44 @@ def test_geomad_processor_output_has_expected_bands_nodata_and_dtype() -> None:
     )
 
 
+def _qa_value(
+    *flags: QaFlag,
+    cloud: int = LOW,
+    shadow: int = LOW,
+    snow: int = LOW,
+    cirrus: int = LOW,
+) -> int:
+    """Pack QA_PIXEL flags and confidences into a uint16 qa_pixel value."""
+    value = sum(1 << f for f in flags)
+    for conf, level in [
+        (QaConfidence.CLOUD, cloud),
+        (QaConfidence.CLOUD_SHADOW, shadow),
+        (QaConfidence.SNOW, snow),
+        (QaConfidence.CIRRUS, cirrus),
+    ]:
+        value |= level << conf
+    return value
+
+
+CLEAR_LAND = _qa_value(QaFlag.CLEAR)
+
+
 def test_mask_clouds_per_class_defaults_and_immutability() -> None:
     """Default per-class QA_PIXEL mask filters configured flags, spares unconfigured ones, and does not mutate input."""
+    assert CLEAR_LAND == 0b0101_0101_0100_0000
+
     ds = _make_landsat_input(n_times=1, size=16)
     for band in ds.data_vars:
         if band not in ("qa_pixel", "qa_radsat"):
             ds[band].values[:] = 10000
 
-    # Clear land baseline (Clear bit 6 + low confidences)
-    ds["qa_pixel"].values[:] = 0b0101_0101_0100_0000
-    ds["qa_pixel"].values[0, 0, 0] = 0b0000_0000_0000_0001  # fill
-    ds["qa_pixel"].values[0, 0, 1] = 0b0101_0101_0000_0100  # cirrus (masked)
-    ds["qa_pixel"].values[0, 0, 2] = 0b0101_0101_0010_0000  # snow (masked)
-    ds["qa_pixel"].values[0, 0, 3] = 0b0101_0110_0100_0000  # cloud conf med (masked)
-    ds["qa_pixel"].values[0, 1, 0] = 0b0101_0101_0001_0000  # cloud shadow (not masked by default)
-    ds["qa_pixel"].values[0, 1, 1] = 0b1001_0101_0100_0000  # cirrus conf med (not masked by default)
+    ds["qa_pixel"].values[:] = CLEAR_LAND
+    ds["qa_pixel"].values[0, 0, 0] = _qa_value(QaFlag.FILL, cloud=0, shadow=0, snow=0, cirrus=0)
+    ds["qa_pixel"].values[0, 0, 1] = _qa_value(QaFlag.CIRRUS)  # masked
+    ds["qa_pixel"].values[0, 0, 2] = _qa_value(QaFlag.SNOW)  # masked
+    ds["qa_pixel"].values[0, 0, 3] = _qa_value(QaFlag.CLEAR, cloud=MEDIUM)  # masked
+    ds["qa_pixel"].values[0, 1, 0] = _qa_value(QaFlag.CLOUD_SHADOW)  # not masked by default
+    ds["qa_pixel"].values[0, 1, 1] = _qa_value(QaFlag.CLEAR, cirrus=MEDIUM)  # not masked by default
 
     original_red = ds["red"].values.copy()
     masked = mask_clouds(ds.chunk({"time": 1})).compute()
@@ -104,8 +127,8 @@ def test_mask_clouds_2d_morphology_stays_lazy_and_does_not_bleed_across_time() -
     for band in ds.data_vars:
         if band not in ("qa_pixel", "qa_radsat"):
             ds[band].values[:] = 10000
-    ds["qa_pixel"].values[:] = 0b0101_0101_0100_0000
-    ds["qa_pixel"].values[0, 10:20, 10:20] = 0b0101_0111_0000_1000  # cloud on t=0 only
+    ds["qa_pixel"].values[:] = CLEAR_LAND
+    ds["qa_pixel"].values[0, 10:20, 10:20] = _qa_value(QaFlag.CLOUD, cloud=HIGH)  # cloud on t=0 only
 
     lazy_ds = ds.chunk({"time": 1, "y": 32, "x": 32})
     masked_lazy = mask_clouds(lazy_ds)
@@ -122,7 +145,7 @@ def test_mask_clouds_masks_saturated_and_blue_white_cloud() -> None:
     for band in ds.data_vars:
         if band not in ("qa_pixel", "qa_radsat"):
             ds[band].values[:] = 10000
-    ds["qa_pixel"].values[:] = 0b0101_0101_0100_0000
+    ds["qa_pixel"].values[:] = CLEAR_LAND
 
     # Pixel (0, 0): saturated
     ds["qa_radsat"].values[0, 0, 0] = 1

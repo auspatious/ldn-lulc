@@ -1,5 +1,6 @@
 import logging
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from enum import IntEnum
 from typing import Literal
 
 import numpy as np
@@ -61,6 +62,57 @@ def fuse_qa_pixel(dst, src):
     np.copyto(dst, src, where=((dst == 0) | (dst == 1)))
 
 
+ODC_LOAD_NODATA_VAL = 0
+
+
+# Landsat Collection 2 QA_PIXEL bits.
+# https://www.usgs.gov/landsat-missions/landsat-collection-2-quality-assessment-bands
+class QaFlag(IntEnum):
+    FILL = 0
+    DILATED_CLOUD = 1
+    CIRRUS = 2
+    CLOUD = 3
+    CLOUD_SHADOW = 4
+    SNOW = 5
+    CLEAR = 6
+    WATER = 7
+
+
+# 2-bit confidence fields, by their lowest bit. Values: 0 none, 1 low, 2 medium, 3 high.
+class QaConfidence(IntEnum):
+    CLOUD = 8
+    CLOUD_SHADOW = 10
+    SNOW = 12
+    CIRRUS = 14
+
+
+LOW, MEDIUM, HIGH = 1, 2, 3
+
+
+def _flag(qa: DataArray, flag: QaFlag) -> DataArray:
+    """Check whether a single QA_PIXEL bit flag is set."""
+    return ((qa >> flag) & 1) == 1
+
+
+def _confidence(qa: DataArray, conf: QaConfidence) -> DataArray:
+    """Extract a 2-bit QA_PIXEL confidence level (0=none, 1=low, 2=medium, 3=high)."""
+    return (qa >> conf) & 0b11
+
+
+QA_CLASSES: dict[str, Callable[[DataArray], DataArray]] = {
+    "dilated_cloud": lambda qa: _flag(qa, QaFlag.DILATED_CLOUD),
+    "cirrus": lambda qa: _flag(qa, QaFlag.CIRRUS),
+    "cloud": lambda qa: _flag(qa, QaFlag.CLOUD),
+    "cloud_shadow": lambda qa: _flag(qa, QaFlag.CLOUD_SHADOW),
+    "snow": lambda qa: _flag(qa, QaFlag.SNOW),
+    "not_clear": lambda qa: ~(_flag(qa, QaFlag.CLEAR) | _flag(qa, QaFlag.WATER)),
+    "cloud_conf": lambda qa: _confidence(qa, QaConfidence.CLOUD) >= MEDIUM,
+    "shadow_conf": lambda qa: _confidence(qa, QaConfidence.CLOUD_SHADOW) >= MEDIUM,
+    "snow_conf": lambda qa: _confidence(qa, QaConfidence.SNOW) >= MEDIUM,
+    "cirrus_conf": lambda qa: _confidence(qa, QaConfidence.CIRRUS) >= MEDIUM,
+}
+
+
 QA_PIXEL_FILTERS: dict[str, list[tuple[str, int]]] = {
     "dilated_cloud": [("opening", 3), ("closing", 2)],
     "cirrus": [],
@@ -70,8 +122,8 @@ QA_PIXEL_FILTERS: dict[str, list[tuple[str, int]]] = {
 }
 
 # Reflectance thresholds for hard white cloud missed by CFMask.
-_CLOUD_BLUE_MIN = 0.35
-_CLOUD_WHITENESS_MAX = 0.15
+_CLOUD_BLUE_MIN = 0.35  # beaches rarely exceed this
+_CLOUD_WHITENESS_MAX = 0.15  # beaches are warmer toned, not truly white/grey
 
 
 def _to_reflectance(da: DataArray) -> DataArray:
@@ -80,11 +132,21 @@ def _to_reflectance(da: DataArray) -> DataArray:
 
 
 def _nodata_mask(ds: Dataset, spectral_bands: list[str], nodata_value: int) -> DataArray:
+    """Build a boolean mask for pixels where any spectral band is nodata or QA_PIXEL fill bit is set.
+
+    Args:
+        ds: Input dataset with Landsat bands.
+        spectral_bands: Spectral band names to check for nodata_value.
+        nodata_value: Value used to identify nodata pixels.
+
+    Returns:
+        Boolean DataArray where True marks nodata or fill pixels.
+    """
     mask = ds[spectral_bands[0]] == nodata_value
     for band in spectral_bands[1:]:
         mask = mask | (ds[band] == nodata_value)
     if "qa_pixel" in ds.data_vars:
-        mask = mask | ((ds["qa_pixel"] & 0b0000_0000_0000_0001) != 0)
+        mask = mask | _flag(ds["qa_pixel"], QaFlag.FILL)
     return mask
 
 
@@ -92,27 +154,24 @@ def _qa_pixel_mask(
     ds: Dataset,
     qa_filters: dict[str, Iterable[tuple[str, int]]],
 ) -> DataArray | None:
+    """Build a combined cloud mask by applying morphological cleanup per QA_PIXEL class.
+
+    Args:
+        ds: Input dataset containing qa_pixel.
+        qa_filters: Mapping from QA_CLASSES key to a sequence of morphological
+            (operation, radius) tuples. An empty sequence masks the raw flag with no morphology.
+
+    Returns:
+        Boolean DataArray where True marks masked pixels, or None if qa_pixel or qa_filters is absent.
+    """
     if "qa_pixel" not in ds.data_vars or not qa_filters:
         return None
 
-    qa_masks = {
-        "dilated_cloud": 0b0000_0000_0000_0010,
-        "cirrus": 0b0000_0000_0000_0100,
-        "cloud": 0b0000_0000_0000_1000,
-        "cloud_shadow": 0b0000_0000_0001_0000,
-        "snow": 0b0000_0000_0010_0000,
-        "cloud_conf": 0b0000_0010_0000_0000,
-        "shadow_conf": 0b0000_1000_0000_0000,
-        "snow_conf": 0b0010_0000_0000_0000,
-        "cirrus_conf": 0b1000_0000_0000_0000,
-    }
-
     qa = ds["qa_pixel"]
-    valid = qa > 1
+    valid = ~_flag(qa, QaFlag.FILL) & (qa != ODC_LOAD_NODATA_VAL)
     combined: DataArray | None = None
     for name, ops in qa_filters.items():
-        raw = (qa & 0b0000_0000_1100_0000) == 0 if name == "not_clear" else (qa & qa_masks[name]) != 0
-        class_mask = valid & raw
+        class_mask = valid & QA_CLASSES[name](qa)
         if ops:
             class_mask = mask_cleanup(class_mask, ops)
         combined = class_mask if combined is None else (combined | class_mask)
@@ -120,14 +179,32 @@ def _qa_pixel_mask(
 
 
 def _saturated_mask(ds: Dataset) -> DataArray | None:
+    """Build a boolean mask for radiometrically saturated pixels flagged in qa_radsat.
+
+    Args:
+        ds: Input dataset with optional qa_radsat band.
+
+    Returns:
+        Boolean DataArray where True marks saturated pixels, or None if qa_radsat is absent.
+    """
     if "qa_radsat" not in ds.data_vars:
         return None
+    # In qa_radsat, 0 means no bits are set (no bands saturated), so mask any non-0 values.
     return ds["qa_radsat"] != 0
 
 
-def _blue_white_cloud_mask(ds: Dataset) -> DataArray | None:
-    if not {"blue", "green", "red"}.issubset(ds.data_vars):
-        return None
+def _blue_white_cloud_mask(ds: Dataset) -> DataArray:
+    """Build a boolean mask for hard white cloud missed by CFMask using spectral indices.
+
+    Detects bright, spectrally flat (white/grey) pixels via blue reflectance and a
+    visible-band whiteness index. Operates in reflectance space without modifying ds.
+
+    Args:
+        ds: Dataset with unscaled Collection 2 SR RGB bands.
+
+    Returns:
+        Boolean DataArray where True marks bright white cloud pixels.
+    """
     blue = _to_reflectance(ds["blue"])
     green = _to_reflectance(ds["green"])
     red = _to_reflectance(ds["red"])
@@ -145,9 +222,20 @@ def mask_clouds(
 ) -> Dataset:
     """Mask nodata, per-class QA_PIXEL clouds, saturated pixels, and hard white clouds.
 
-    Applies morphological filtering per QA_PIXEL class before unioning with nodata,
-    optional saturation, and optional spectral white-cloud masks, then masks all spectral
-    bands in one pass without mutating `ds`. QA bands are preserved unchanged.
+    Morphological filters (opening, closing, dilation, etc.) are applied per QA_PIXEL
+    class so they do not widen non-cloud artefacts such as Landsat 7 SLC-off gaps or
+    sensor saturation holes. Masks all spectral bands in one pass without mutating ds;
+    QA bands are preserved unchanged.
+
+    Args:
+        ds: Input dataset containing spectral bands, qa_pixel, and optionally qa_radsat.
+        qa_filters: Per-class QA_PIXEL filter config. Defaults to QA_PIXEL_FILTERS.
+        mask_saturated: Whether to mask radiometrically saturated pixels in qa_radsat.
+        mask_blue_white_cloud: Whether to mask bright white clouds missed by CFMask.
+        nodata_value: Value used to identify and fill masked pixels.
+
+    Returns:
+        New dataset with spectral bands masked and QA bands unchanged.
     """
     spectral_bands = [b for b in ds.data_vars if b not in qa_bands]
     active_filters = QA_PIXEL_FILTERS if qa_filters is None else qa_filters
@@ -162,6 +250,7 @@ def mask_clouds(
         if extra is not None:
             combined = combined | extra
 
+    # Must use "other=" here so uint16 values don't get converted to float32 with nan.
     return ds.assign({band: ds[band].where(~combined, other=nodata_value) for band in spectral_bands})
 
 
