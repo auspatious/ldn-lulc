@@ -33,7 +33,7 @@ spec:
   arguments:
     parameters:
       - name: version
-        value: "0-3-0"
+        value: "0-4-0"
       - name: image-name
         value: "ghcr.io/auspatious/ldn-lulc"
       - name: image-tag
