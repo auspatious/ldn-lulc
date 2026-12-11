@@ -1,6 +1,6 @@
 # ---- build stage: the environment, with toolchains the final image doesn't need ----
 # The base is pinned by digest, which Dependabot updates. The final stage must use the same one.
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS build
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS build
 
 # Rust and a C toolchain build datacube-compute, and git installs the git dependencies.
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -29,7 +29,7 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --group dev
 CMD ["uv", "run", "pytest", "ldn/tests/", "-v"]
 
 # ---- final stage: the production image, with only the code and its environment ----
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS final
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS final
 # fiona's wheel uses the system libexpat.
 RUN apt-get update && apt-get install -y --no-install-recommends libexpat1 \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
