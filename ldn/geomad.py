@@ -114,11 +114,18 @@ QA_CLASSES: dict[str, Callable[[DataArray], DataArray]] = {
 
 
 QA_PIXEL_FILTERS: dict[str, list[tuple[str, int]]] = {
-    "dilated_cloud": [("opening", 3), ("closing", 2)],
+    # Thin ring around cloud that opening would erase. Dilate to catch bright cloud edges.
+    "dilated_cloud": [("dilation", 1)],
+    # Landsat 8/9 only. Mostly covered by cloud_conf, kept for sites with heavy cirrus.
     "cirrus": [],
-    "cloud": [("opening", 3), ("closing", 3), ("dilation", 2)],
+    # Cloud pixels are already masked by cloud_conf, so only the dilation adds coverage.
+    "cloud": [("dilation", 2)],
+    # Catches bright pixels mislabelled as snow, e.g. in PNG.
     "snow": [],
+    # Medium or high cloud confidence. Does most of the work.
     "cloud_conf": [],
+    # CFMask under-flags shadow edges, so dilate.
+    "cloud_shadow": [("dilation", 2)],
 }
 
 # Reflectance thresholds for hard white cloud missed by CFMask.
@@ -287,7 +294,7 @@ class GeoMADProcessor(Processor):
         if ds.time.size < self.min_timesteps:
             raise InsufficientScenesError(f"{ds.time.size} is less than {self.min_timesteps} timesteps")
 
-        ds = mask_clouds(ds, **self.mask_kwargs)
+        ds = mask_clouds(ds)
         data = ds.drop_vars(self.drop_vars)
         geomad = geomedian_with_mads(data, **self.geomad_options).compute()
 

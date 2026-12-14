@@ -103,8 +103,8 @@ def test_mask_clouds_per_class_defaults_and_immutability() -> None:
     ds["qa_pixel"].values[0, 0, 1] = _qa_value(QaFlag.CIRRUS)  # masked
     ds["qa_pixel"].values[0, 0, 2] = _qa_value(QaFlag.SNOW)  # masked
     ds["qa_pixel"].values[0, 0, 3] = _qa_value(QaFlag.CLEAR, cloud=MEDIUM)  # masked
-    ds["qa_pixel"].values[0, 1, 0] = _qa_value(QaFlag.CLOUD_SHADOW)  # not masked by default
     ds["qa_pixel"].values[0, 1, 1] = _qa_value(QaFlag.CLEAR, cirrus=MEDIUM)  # not masked by default
+    ds["qa_pixel"].values[0, 8, 8] = _qa_value(QaFlag.CLOUD_SHADOW)  # masked and dilated by 2 px
 
     original_red = ds["red"].values.copy()
     masked = mask_clouds(ds.chunk({"time": 1})).compute()
@@ -116,8 +116,10 @@ def test_mask_clouds_per_class_defaults_and_immutability() -> None:
     assert masked["red"].values[0, 0, 1] == 0
     assert masked["red"].values[0, 0, 2] == 0
     assert masked["red"].values[0, 0, 3] == 0
-    assert masked["red"].values[0, 1, 0] == 10000
     assert masked["red"].values[0, 1, 1] == 10000
+    assert masked["red"].values[0, 8, 8] == 0
+    assert masked["red"].values[0, 8, 10] == 0
+    assert masked["red"].values[0, 8, 11] == 10000
     assert masked["red"].values[0, 2, 2] == 10000
 
 
