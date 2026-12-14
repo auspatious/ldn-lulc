@@ -218,7 +218,7 @@ def mask_clouds(
     qa_filters: dict[str, Iterable[tuple[str, int]]] | None = None,
     mask_saturated: bool = True,
     mask_blue_white_cloud: bool = True,
-    nodata_value: int = 0,
+    nodata_value: int = ODC_LOAD_NODATA_VAL,
 ) -> Dataset:
     """Mask nodata, per-class QA_PIXEL clouds, saturated pixels, and hard white clouds.
 
@@ -267,7 +267,6 @@ class GeoMADProcessor(Processor):
         min_timesteps: int,
         geomad_options: dict,
         drop_vars: list[str],
-        mask_clouds_kwargs: dict | None = None,
     ) -> None:
         """Create a GeoMAD processor.
 
@@ -276,14 +275,12 @@ class GeoMADProcessor(Processor):
             min_timesteps: Fewest timesteps to process, else InsufficientScenesError is raised.
             geomad_options: Keyword arguments for datacube_compute.geomedian_with_mads.
             drop_vars: Variables to drop after cloud masking, e.g. the QA bands.
-            mask_clouds_kwargs: Optional keyword arguments for mask_clouds.
         """
         super().__init__()
         self.year = year
         self.min_timesteps = min_timesteps
         self.geomad_options = geomad_options
         self.drop_vars = drop_vars
-        self.mask_kwargs = mask_clouds_kwargs or {}
 
     def process(self, ds: Dataset) -> Dataset:
         """Mask clouds, then compute the GeoMAD and load it before writing."""
