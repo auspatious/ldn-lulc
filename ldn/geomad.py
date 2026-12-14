@@ -124,8 +124,6 @@ QA_PIXEL_FILTERS: dict[str, list[tuple[str, int]]] = {
     "snow": [],
     # Medium or high cloud confidence. Does most of the work.
     "cloud_conf": [],
-    # CFMask under-flags shadow edges, so dilate.
-    "cloud_shadow": [("dilation", 2)],
 }
 
 # Reflectance thresholds for hard white cloud missed by CFMask.
