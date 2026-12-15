@@ -37,8 +37,8 @@ spec:
         value: "0.3.2"
       - name: dataset
         # "geomad", or "lulc"
-        value: "geomad"
-        # value: "lulc"
+        # value: "geomad"
+        value: "lulc"
       - name: geomad-version # Needed for both datasets because LULC depends on GeoMAD.
         value: "0-2-1"
       - name: lulc-version # Only needed for LULC dataset.
