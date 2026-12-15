@@ -98,12 +98,17 @@ export const DATASETS: Record<DatasetId, Dataset> = {
   lulc: {
     label: "Land use / land cover",
     versions: ["0-3-0", "0-2-1", "0-2-0", "0-1-1", "0-0-9"],
-    // 0-3-0 is on Source.Coop. Earlier versions are on DEP Staging.
-    urls: (v) => [
+    // 0-3-0 is on Source.Coop with one index for both regions. Earlier versions
+    // are on DEP Staging with one index per region (dep_ls Pacific, ci_ls non-Pacific).
+    urls: (v) =>
       v === "0-3-0"
-        ? `https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop/auspatious/lulc-sids/ls_lulc/${v}/ls_lulc.parquet`
-        : `https://dep-public-staging.s3.us-west-2.amazonaws.com/dep_ls_lulc/${v}/dep_ls_lulc.parquet`, // Old format single region
-    ],
+        ? [
+            `https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop/auspatious/lulc-sids/ls_lulc/${v}/ls_lulc.parquet`,
+          ]
+        : ["dep_ls_lulc", "ci_ls_lulc"].map(
+            (p) =>
+              `https://dep-public-staging.s3.us-west-2.amazonaws.com/${p}/${v}/${p}.parquet`,
+          ),
     bands: ["classification"],
     composite: { r: "classification" },
     renderPipeline: (palette) => [
