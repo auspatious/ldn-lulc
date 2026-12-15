@@ -1,4 +1,4 @@
-# Weekly grouped updates. Waits a week after a release before proposing it, so a bad or compromised release is
+# Monthly grouped updates. Waits a week after a release before proposing it, so a bad or compromised release is
 # usually caught first.
 version: 2
 updates:
@@ -6,7 +6,7 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
     groups:
@@ -17,7 +17,7 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
     groups:
@@ -27,7 +27,7 @@ updates:
   - package-ecosystem: uv
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
     groups:
@@ -38,7 +38,7 @@ updates:
   - package-ecosystem: npm
     directory: /viz
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
     groups:
