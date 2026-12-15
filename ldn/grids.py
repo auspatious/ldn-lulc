@@ -77,7 +77,6 @@ def get_gadm(countries: dict = ALL_COUNTRIES, overwrite: bool = False) -> gpd.Ge
 def get_gridspec(
     region: Literal["pacific", "non-pacific"],
     resolution: int = 30,
-    crs: int = EPSG_CODE,
 ) -> GridSpec:
     """
     Returns a GridSpec object.
@@ -108,7 +107,7 @@ def get_gridspec(
     shape_pixels_y_x = (side_in_meters / resolution, side_in_meters / resolution)
 
     return GridSpec(
-        crs=crs,
+        crs=EPSG_CODE,
         tile_shape=shape_pixels_y_x,
         resolution=resolution,
         origin=gridspec_origin,

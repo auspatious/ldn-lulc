@@ -34,7 +34,6 @@ def run(
     overwrite: Overwrite = False,
     decimated: Decimated = False,
     integration_test: IntegrationTest = False,
-    mask_shadow: Annotated[bool, typer.Option(help="Mask cloud shadows.")] = True,
     ls7_buffer_years: Annotated[
         int,
         typer.Option(help=f"For Landsat 7 era years (<={LS7_YEAR_THRESHOLD}), search this many years either side."),
@@ -62,7 +61,6 @@ def run(
         overwrite=overwrite,
         decimated=decimated,
         integration_test=integration_test,
-        mask_shadow=mask_shadow,
         ls7_buffer_years=ls7_buffer_years,
         memory_limit=memory_limit,
         n_workers=n_workers,
