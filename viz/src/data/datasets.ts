@@ -96,10 +96,13 @@ export const DATASETS: Record<DatasetId, Dataset> = {
     ],
   },
   lulc: {
-    label: "Land use / land cover (DEP Staging)",
-    versions: ["0-2-1", "0-2-0", "0-1-1", "0-0-9"],
+    label: "Land use / land cover",
+    versions: ["0-3-0", "0-2-1", "0-2-0", "0-1-1", "0-0-9"],
+    // 0-3-0 is on Source.Coop. Earlier versions are on DEP Staging.
     urls: (v) => [
-      `https://dep-public-staging.s3.us-west-2.amazonaws.com/dep_ls_lulc/${v}/dep_ls_lulc.parquet`,
+      v === "0-3-0"
+        ? `https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop/auspatious/lulc-sids/ls_lulc/${v}/ls_lulc.parquet`
+        : `https://dep-public-staging.s3.us-west-2.amazonaws.com/dep_ls_lulc/${v}/dep_ls_lulc.parquet`, // Old format single region
     ],
     bands: ["classification"],
     composite: { r: "classification" },
