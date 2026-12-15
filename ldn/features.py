@@ -60,8 +60,8 @@ def _scale_offset_landsat(data: xr.Dataset) -> xr.Dataset:
         if raw.odc.nodata is None:
             raise LdnError(f"Band {band} has no declared nodata. Load it with odc-stac so the STAC nodata is set.")
         nodata = raw == raw.odc.nodata
-        # Reflectance <= 0 is clipped to 0: a valid very dark pixel, not nodata. Indices are NaN where every band in
-        # their denominator is 0 (see _safe_divide).
+        # Reflectance <= 0 is clipped to 0: a valid very dark pixel, not nodata. Indices take their dark water value
+        # where every band in their denominator is 0 (see _calculate_indices).
         # Known limitation: over deep water, red is often slightly negative from atmospheric correction noise (e.g.
         # -0.004) while nir is about 0.004, so after clipping NDVI = (0.004 - 0) / (0.004 + 0) = 1, the value for
         # dense vegetation (24% of sea pixels on tile 033_031). Left as is: training samples are within 100 m of land,
@@ -71,30 +71,35 @@ def _scale_offset_landsat(data: xr.Dataset) -> xr.Dataset:
     return data
 
 
-def _safe_divide(num: xr.DataArray, den: xr.DataArray) -> xr.DataArray:
-    """Divide, giving NaN where the result is undefined (the denominator is 0) or unknown (either input is NaN).
+def _safe_divide(num: xr.DataArray, den: xr.DataArray, zero_value: float) -> xr.DataArray:
+    """Divide, giving zero_value where the denominator is 0 and NaN where either input is NaN (nodata).
 
-    Input bands are clipped to [0, 1], so for an index the denominator is 0 only when every band in it is 0: no
-    measurable signal. NaN marks both cases, so the pixel is treated as nodata.
+    Input bands are clipped to [0, 1], so for an index the denominator is 0 only when every band in it is 0. That is
+    valid data, mostly dark water whose reflectance is <= 0 from atmospheric correction noise, so it gets a value
+    rather than NaN, which would make the pixel nodata in prediction (issue #247).
 
     Args:
         num: Numerator.
         den: Denominator.
+        zero_value: Result where the denominator is 0, e.g. the index's value for dark water.
 
     Returns:
-        num / den, or NaN where the denominator is 0 or either input is NaN.
+        num / den, zero_value where the denominator is 0, or NaN where either input is NaN.
     """
-    defined = num.notnull() & den.notnull() & (den != 0)
-    return num.where(defined) / den.where(defined)
+    nodata = num.isnull() | den.isnull()
+    # Divide by 1 where the denominator is 0 to avoid inf and divide by zero warnings.
+    zero = den == 0
+    return (num / den.where(~zero, 1)).where(~zero, zero_value).where(~nodata)
 
 
 def _calculate_indices(geomad: xr.Dataset) -> xr.Dataset:
     """Compute spectral indices from scaled geomedian bands.
 
     Adds index bands to the dataset in place. Bands must already be scaled and clipped to [0, 1]
-    (see _scale_offset_landsat) so normalised differences stay in [-1, 1]. An index is NaN where every band in its
-    denominator is 0 (no measurable signal, so the index is unknown) or an input is NaN (nodata). Pixels with a NaN
-    index are nodata in prediction and dropped from training data.
+    (see _scale_offset_landsat) so normalised differences stay in [-1, 1]. Where every band in an index's
+    denominator is 0 the index takes its value for dark water, and it is NaN where an input is NaN (nodata).
+    Pixels with a NaN index are nodata
+    in prediction and dropped from training data.
 
     Args:
         geomad: GeoMedian/GeoMAD dataset containing at least `nir08`, `red`, `green`,
@@ -109,18 +114,21 @@ def _calculate_indices(geomad: xr.Dataset) -> xr.Dataset:
     green = geomad.green
     swir1 = geomad.swir16
     swir2 = geomad.swir22
+    # Where the denominator is 0 the pixel is dark water, so each index gets the limit water tends to: nir is lower
+    # than visible bands and swir is lower than nir. Tile 252_087 has red and nir both 0 on 12% of pixels.
     # Normalised Difference Vegetation Index (Rouse 1974).
-    geomad["ndvi"] = _safe_divide(nir - red, nir + red)
+    geomad["ndvi"] = _safe_divide(nir - red, nir + red, -1)
     # Normalised Difference Water Index (McFeeters 1996).
-    geomad["ndwi"] = _safe_divide(green - nir, green + nir)
+    geomad["ndwi"] = _safe_divide(green - nir, green + nir, 1)
     # Modified Normalised Difference Water Index (Xu 2006).
-    geomad["mndwi"] = _safe_divide(green - swir1, green + swir1)
+    geomad["mndwi"] = _safe_divide(green - swir1, green + swir1, 1)
     # Modified Bare soil Index (Nguyen 2021).
-    geomad["mbi"] = _safe_divide(swir1 - swir2 - nir, swir1 + swir2 + nir) + 0.5
-    # Built-up Area Extraction Index (Bouzekri 2015). Not a normalised difference, so not bounded to [-1, 1].
-    geomad["baei"] = _safe_divide(red + 0.3, green + swir1)
+    geomad["mbi"] = _safe_divide(swir1 - swir2 - nir, swir1 + swir2 + nir, -1) + 0.5
+    # Built-up Area Extraction Index (Bouzekri 2015). Not a normalised difference, so not bounded to [-1, 1]. The
+    # numerator is at least 0.3, so with a 0 denominator it is unbounded: there is no limit to use, so leave it NaN.
+    geomad["baei"] = _safe_divide(red + 0.3, green + swir1, np.nan)
     # Normalised Difference Built-up Index (Zha 2003), intermediate, not stored.
-    ndbi = _safe_divide(swir1 - nir, swir1 + nir)
+    ndbi = _safe_divide(swir1 - nir, swir1 + nir, -1)
     # Built-Up Index (He 2010).
     geomad["bui"] = ndbi - geomad["ndvi"]
     return geomad

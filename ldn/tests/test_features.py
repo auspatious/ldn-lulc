@@ -139,12 +139,19 @@ def spectral_ds():
 
 @pytest.mark.parametrize(
     "num, den, expected",
-    [(1.0, 2.0, 0.5), (np.nan, 2.0, np.nan), (1.0, np.nan, np.nan), (0.0, 0.0, np.nan), (1.0, 0.0, np.nan)],
-    ids=["divides", "nan numerator", "nan denominator", "zero over zero", "nonzero over zero"],
+    [
+        (1.0, 2.0, 0.5),
+        (np.nan, 2.0, np.nan),
+        (1.0, np.nan, np.nan),
+        (np.nan, 0.0, np.nan),
+        (0.0, 0.0, -1.0),
+        (1.0, 0.0, -1.0),
+    ],
+    ids=["divides", "nan numerator", "nan denominator", "nan over zero", "zero over zero", "nonzero over zero"],
 )
 def test_safe_divide(num, den, expected):
-    """NaN if the denominator is 0 or either input is NaN, otherwise the quotient."""
-    result = _safe_divide(xr.DataArray(np.float32(num)), xr.DataArray(np.float32(den)))
+    """NaN if either input is NaN, zero_value if the denominator is 0, otherwise the quotient."""
+    result = _safe_divide(xr.DataArray(np.float32(num)), xr.DataArray(np.float32(den)), -1)
     np.testing.assert_equal(result.item(), expected)
     assert result.dtype == np.float32
 
@@ -184,11 +191,14 @@ class TestCalculateIndices:
             *["ndvi", "ndwi", "mndwi", "mbi", "baei", "bui"],
         }
 
-    @pytest.mark.parametrize("index", ["ndvi", "ndwi", "mndwi", "mbi", "baei", "bui"])
-    def test_all_zero_inputs_yield_nan(self, index):
-        """Every ratio uses _safe_divide, so a zero denominator is NaN, not inf."""
+    @pytest.mark.parametrize(
+        "index, expected",
+        [("ndvi", -1), ("ndwi", 1), ("mndwi", 1), ("mbi", -0.5), ("baei", np.nan), ("bui", 0)],
+    )
+    def test_all_zero_inputs_yield_dark_water_values(self, index, expected):
+        """A zero denominator gives the index's dark water value, not inf. baei has none, so it is NaN."""
         ds = _spectral_dataset(nir=0.0, red=0.0, green=0.0, blue=0.0, swir16=0.0, swir22=0.0)
-        assert np.isnan(_calculate_indices(ds)[index].item())
+        np.testing.assert_equal(_calculate_indices(ds)[index].item(), expected)
 
 
 # Terrain derivation
