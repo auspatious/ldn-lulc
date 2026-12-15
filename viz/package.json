@@ -20,7 +20,7 @@
     "@deck.gl/widgets": "^9.4.2",
     "@developmentseed/deck.gl-geotiff": "^0.10.0",
     "@developmentseed/deck.gl-raster": "^0.10.0",
-    "@luma.gl/core": "^10.0.1",
+    "@luma.gl/core": "^9.4.2",
     "@luma.gl/shadertools": "^9.4.2",
     "hyparquet": "^1.34.3",
     "hyparquet-compressors": "^1.1.4",

@@ -48,3 +48,6 @@ updates:
     ignore:
       - dependency-name: maplibre-gl
         update-types: ["version-update:semver-major"]
+      # luma.gl must stay on deck.gl's major version (deck.gl 9 uses luma.gl 9), or there are two incompatible Device types.
+      - dependency-name: "@luma.gl/*"
+        update-types: ["version-update:semver-major"]
