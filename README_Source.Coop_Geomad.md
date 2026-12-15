@@ -1,4 +1,4 @@
-# Geometric Median & Median Absolute Deviation Mosaics for Small Island Developing States
+# Land Use / Land Cover for Small Island Developing States
 
 Annual cloud-free 30 m Landsat mosaics for Small Island Developing States (SIDS) and Pacific Community (SPC)'s countries/territories for 2000-2025, generated using robust pixel compositing methods for long-term environmental monitoring, land cover mapping, coastal change detection, and machine learning applications.
 

@@ -13,7 +13,7 @@ spec:
   podGC:
     strategy: OnWorkflowCompletion
     deleteDelayDuration: 600s
-  parallelism: 50
+  parallelism: 150
   podMetadata:
     labels:
       app: ls-lulc-classify
@@ -51,10 +51,12 @@ spec:
       - name: region
         value: "all" # "all", "pacific", or "non-pacific"
       - name: years
-        # Running 9 years kills the controller. Trying with 6. 6 works, could try 7 or 8.
-        value: "2000-2005"
-        # value: "2006-2011"
-        # value: "2012-2017"
+        # Running 9 years kills the controller.
+        # value: "2000-2005"
+        # value: "2006-2012" # 7 works
+        # value: "2013-2017"
+        # value: "2018-2023"
+        value: "2024-2025"
       - name: model-path
         value: "https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop/auspatious/lulc-sids/ls_lulc/models/0-3-0/lulc_random_forest_model.joblib"
         # value: "https://dep-public-staging.s3.us-west-2.amazonaws.com/dep_ls_lulc/models/0-3-0/lulc_random_forest_model.joblib"
