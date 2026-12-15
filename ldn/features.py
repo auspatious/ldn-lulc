@@ -322,7 +322,7 @@ def _load_dem_terrain(geobox: GeoBox) -> xr.Dataset:
         geobox: Target grid (of a tile) in the analysis CRS (EPSG:3832 or EPSG:6933).
 
     Returns:
-        Dataset with elevation and slope variables.
+        Dataset with elevation and slope variables, 0 where the DEM has no data.
     """
     client = PyStacClient.open(EARTH_SEARCH_CATALOG)
 
@@ -337,7 +337,10 @@ def _load_dem_terrain(geobox: GeoBox) -> xr.Dataset:
 
     dem = _load_dem_geographic(dem_items, geobox)
     logger.info(f"DEM elevation shape (native grid): {dem.shape}")
-    return _calculate_terrain_features(dem).odc.reproject(geobox, resampling="nearest")
+    terrain = _calculate_terrain_features(dem).odc.reproject(geobox, resampling="nearest")
+    # COP-DEM-GLO-30 is void filled but has no tiles over open ocean, so NaN here is sea: elevation and slope are 0.
+    # Otherwise those pixels are nodata in prediction, e.g. 3.4% of tile 252_087 (issue #247).
+    return terrain.fillna(0)
 
 
 def _load_dem_geographic(dem_items: ItemCollection, geobox: GeoBox) -> xr.DataArray:
