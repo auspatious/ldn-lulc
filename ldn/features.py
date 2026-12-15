@@ -33,6 +33,13 @@ logger = logging.getLogger(__name__)
 INDEX_BANDS = ["ndvi", "ndwi", "mndwi", "mbi", "baei", "bui"]
 
 
+# TODO: Check with Alex. He likes clipping.
+# TODO: Stop clipping reflectance at 0 before computing indices. Clipping gives deep water NDVI = 1 (red <= 0, nir > 0)
+# on 25-85% of valid pixels on tiles with sea (2025 sample of 18 tiles, e.g. 104_023: 84%, 252_087: 68%), and -1 where
+# red and nir are both <= 0, so neighbouring water pixels flip between the extremes. The model still predicts ~all of
+# them as water, but it never trained on them (samples are within 100 m of land). With unclipped negative values deep
+# water NDVI is strongly negative, and the dark water values in _calculate_indices may not be needed. Non-normalised
+# indices (baei, mbi) would need their range checking.
 def _scale_offset_landsat(data: xr.Dataset) -> xr.Dataset:
     """Scale Landsat Collection 2 reflectance values and mask nodata.
 
