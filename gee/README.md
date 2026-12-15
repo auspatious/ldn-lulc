@@ -41,6 +41,9 @@ All steps are once only.
     ```
     gcloud storage buckets add-iam-policy-binding gs://ldn-lulc-public-dev \
         --member=allUsers --role=roles/storage.objectViewer
+
+    gcloud storage buckets add-iam-policy-binding gs://ldn-lulc-public-dev \
+        --member=allUsers --role=roles/storage.legacyBucketReader
     ```
 
     Anyone can read and list objects anonymously, e.g. https://storage.googleapis.com/ldn-lulc-public-dev/ci_ls_lulc/0-2-1/141/128/2000/ci_ls_lulc_141_128_2000_classification.tif. Reads by GEE in US-CENTRAL1 are free, but internet downloads are billed to the `auspatious-earth-engine` project (about $0.12/GB). STAC hrefs still point at S3, so most downloads go there instead.
