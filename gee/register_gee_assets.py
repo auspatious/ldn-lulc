@@ -1,35 +1,31 @@
 """Register LULC COGs already copied to GCS (by copy_aws_to_gcp.py) as COG-backed GEE assets."""
 
-import json
-
 import ee
-import obstore
-from copy_aws_to_gcp import DST_BUCKET, VERSION, dst
+import rustac
+from copy_aws_to_gcp import DST_BUCKET, INDEX, SRC_PREFIX, VERSION
 
-GEE_PROJECT = ""  # TODO: Fill in your GEE project ID here.
-OWNERS = ["dep", "ci"]
+GEE_PROJECT = ""  # @Dimas fill in your GEE project ID here.
 
 
-def register_item(key: str, collection_id: str) -> None:
-    """Register the STAC item at a GCS key as one multi-band COG-backed image in a GEE collection."""
-    item = json.loads(bytes(obstore.get(dst, key).bytes()))
-    _, _, col, row, year, _ = key.split("/")
-    # STAC hrefs still point at S3, so build GCS URIs from the item's GCS folder and each asset's filename.
-    folder = key.rsplit("/", 1)[0]
+def register_item(item: dict) -> None:
+    """Register one STAC item's COG assets in GCS as one multi-band COG-backed image in its region's collection."""
+    # STAC hrefs point at Source.Coop. The COGs are at the same keys in GCS.
     tilesets = [
-        {"id": name, "sources": [{"uris": [f"gs://{DST_BUCKET}/{folder}/{asset['href'].rsplit('/', 1)[1]}"]}]}
+        {"id": name, "sources": [{"uris": [f"gs://{DST_BUCKET}/{asset['href'].split(f'/{SRC_PREFIX}/', 1)[1]}"]}]}
         for name, asset in item["assets"].items()
+        if "geotiff" in asset["type"]  # Skip the thumbnail and source-items, which aren't images.
     ]
+    region = item["id"].split("_", 1)[0]  # dep (Pacific) or ci (non-Pacific)
     manifest = {
-        "name": f"{collection_id}/{item['id']}",
+        "name": f"projects/{GEE_PROJECT}/assets/{region}_ls_lulc_{VERSION}/{item['id']}",
         "tilesets": tilesets,
         "bands": [{"id": t["id"], "tileset_id": t["id"], "tileset_band_index": 0} for t in tilesets],
         "start_time": item["properties"]["datetime"],
         "properties": {
-            "tile_id": f"{col}_{row}",
-            "year": int(year),
+            "tile_id": item["properties"]["dep:tile_id"],
+            "year": int(item["properties"]["datetime"][:4]),
             "version": VERSION,
-            "stac_item": f"gs://{DST_BUCKET}/{key}",
+            "stac_item": next(link["href"] for link in item["links"] if link["rel"] == "self"),
         },
     }
     ee.data.startExternalImageIngestion(manifest, True)
@@ -37,18 +33,16 @@ def register_item(key: str, collection_id: str) -> None:
 
 
 def main() -> None:
-    """Register every STAC item for this version in GCS into one GEE ImageCollection per owner (region)."""
+    """Register every item in the index into one GEE ImageCollection per region."""
     ee.Initialize(project=GEE_PROJECT)
-    for owner in OWNERS:
-        collection_id = f"projects/{GEE_PROJECT}/assets/{owner}_ls_lulc_{VERSION}"
+    for region in ["dep", "ci"]:
+        collection_id = f"projects/{GEE_PROJECT}/assets/{region}_ls_lulc_{VERSION}"
         try:
             ee.data.getAsset(collection_id)
         except ee.EEException:
             ee.data.createAsset({"type": "IMAGE_COLLECTION"}, collection_id)
-        for batch in obstore.list(dst, f"{owner}_ls_lulc/{VERSION}/"):
-            for meta in batch:
-                if meta["path"].endswith(".stac-item.json"):
-                    register_item(meta["path"], collection_id)
+    for item in rustac.read_sync(INDEX)["features"]:
+        register_item(item)
 
 
 if __name__ == "__main__":
