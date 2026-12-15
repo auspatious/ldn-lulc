@@ -1,40 +1,40 @@
-"""Copy a subset of LULC COGs and STAC items from S3 to GCS, unchanged."""
+"""Copy all LULC COGs and STAC items in the Source.Coop index from S3 to GCS, unchanged."""
 # TODO: Should we use rclone for copying all data? Which is more performant?
 
+from concurrent.futures import ThreadPoolExecutor
+
 import obstore
+import rustac
 from obstore.store import GCSStore, S3Store
 
-SRC_BUCKET = "dep-public-staging"
-DST_BUCKET = "ldn-lulc-public-dev"
-VERSION = "0-2-1"
+SRC_BUCKET = "us-west-2.opendata.source.coop"
+SRC_PREFIX = "auspatious/lulc-sids"
+DST_BUCKET = "ldn-lulc-public-dev"  # @Dimas change this to your GCS bucket name
+VERSION = "0-3-0"
+# One stac-geoparquet index of both regions.
+INDEX = f"https://data.source.coop/{SRC_PREFIX}/ls_lulc/{VERSION}/ls_lulc.parquet"
 
-# (owner, tile_id). Pacific tiles are under dep_ls_lulc, non-Pacific under ci_ls_lulc.
-TILES = [("dep", "064_022"), ("ci", "141_128"), ("dep", "030_030")]  # Fiji, Puerto Rico, Papua New Guinea
-YEARS = ["2000", "2010", "2020"]
-
-src = S3Store(SRC_BUCKET, region="us-west-2", skip_signature=True)
+src = S3Store(SRC_BUCKET, prefix=SRC_PREFIX, region="us-west-2", skip_signature=True)
 dst = GCSStore(DST_BUCKET)
 
 
-def copy_item(owner: str, tile_id: str, year: str) -> None:
-    """Copy one tile-year's files to GCS."""
-    col, row = tile_id.split("_")
-    found_item = False
-    for batch in obstore.list(src, f"{owner}_ls_lulc/{VERSION}/{col}/{row}/{year}/"):
-        for meta in batch:
-            key = meta["path"]
-            obstore.put(dst, key, obstore.get(src, key).bytes())
-            found_item |= key.endswith(".stac-item.json")
-            print(f"Copied {key}")
-    if not found_item:
-        raise ValueError(f"No STAC item found for {owner} {tile_id} {year}")
+def copy_item(item: dict) -> None:
+    """Copy one STAC item's JSON and asset files to GCS, at the same keys as under the Source.Coop prefix."""
+    # @Dimas you can just copy the classification asset cloud optimised geotiff if you want.
+    self_href = next(link["href"] for link in item["links"] if link["rel"] == "self")
+    for href in [self_href, *(asset["href"] for asset in item["assets"].values())]:
+        key = href.split(f"/{SRC_PREFIX}/", 1)[1]
+        obstore.put(dst, key, obstore.get(src, key).bytes())
+    print(f"Copied {item['id']}")
 
 
 def main() -> None:
-    """Copy each tile-year in the subset to GCS."""
-    for owner, tile_id in TILES:
-        for year in YEARS:
-            copy_item(owner, tile_id, year)
+    """Copy every item in the index to GCS."""
+    items = rustac.read_sync(INDEX)["features"]
+    print(f"Copying {len(items)} items")
+    # Copies are network bound, so threads run them in parallel.
+    with ThreadPoolExecutor(32) as pool:
+        list(pool.map(copy_item, items))
 
 
 if __name__ == "__main__":
