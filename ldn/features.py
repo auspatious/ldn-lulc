@@ -33,13 +33,6 @@ logger = logging.getLogger(__name__)
 INDEX_BANDS = ["ndvi", "ndwi", "mndwi", "mbi", "baei", "bui"]
 
 
-# TODO: Check with Alex. He likes clipping.
-# TODO: Stop clipping reflectance at 0 before computing indices. Clipping gives deep water NDVI = 1 (red <= 0, nir > 0)
-# on 25-85% of valid pixels on tiles with sea (2025 sample of 18 tiles, e.g. 104_023: 84%, 252_087: 68%), and -1 where
-# red and nir are both <= 0, so neighbouring water pixels flip between the extremes. The model still predicts ~all of
-# them as water, but it never trained on them (samples are within 100 m of land). With unclipped negative values deep
-# water NDVI is strongly negative, and the dark water values in _calculate_indices may not be needed. Non-normalised
-# indices (baei, mbi) would need their range checking.
 def _scale_offset_landsat(data: xr.Dataset) -> xr.Dataset:
     """Scale Landsat Collection 2 reflectance values and mask nodata.
 
@@ -67,12 +60,10 @@ def _scale_offset_landsat(data: xr.Dataset) -> xr.Dataset:
         if raw.odc.nodata is None:
             raise LdnError(f"Band {band} has no declared nodata. Load it with odc-stac so the STAC nodata is set.")
         nodata = raw == raw.odc.nodata
-        # Reflectance <= 0 is clipped to 0: a valid very dark pixel, not nodata. Indices take their dark water value
-        # where every band in their denominator is 0 (see _calculate_indices).
-        # Known limitation: over deep water, red is often slightly negative from atmospheric correction noise (e.g.
-        # -0.004) while nir is about 0.004, so after clipping NDVI = (0.004 - 0) / (0.004 + 0) = 1, the value for
-        # dense vegetation (24% of sea pixels on tile 033_031). Left as is: training samples are within 100 m of land,
-        # so the model never learns from deep water, and the raw bands (all near 0) still identify it.
+        # Reflectance <= 0 (atmospheric correction noise over dark water) is clipped to 0: valid data, not nodata.
+        # Known limitation: where red clips to 0 but nir doesn't, NDVI is +1 (dense vegetation), and where both clip it
+        # is -1 (see _calculate_indices). This is most deep water (68% of tile 252_087 in 2025), but it still
+        # classifies as water (all of it on that tile), from the near 0 raw bands.
         scaled = (raw * LANDSAT_SCALE + LANDSAT_OFFSET).clip(0, 1).astype("float32")
         data[band] = scaled.where(~nodata, other=np.nan)
     return data
