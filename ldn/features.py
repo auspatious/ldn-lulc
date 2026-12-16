@@ -69,8 +69,8 @@ def _scale_offset_landsat(data: xr.Dataset) -> xr.Dataset:
     return data
 
 
-def _safe_divide(num: xr.DataArray, den: xr.DataArray, zero_value: float) -> xr.DataArray:
-    """Divide, giving zero_value where the denominator is 0 and NaN where either input is NaN (nodata).
+def _safe_divide(num: xr.DataArray, den: xr.DataArray, div_zero_value: float) -> xr.DataArray:
+    """Divide, giving div_zero_value where the denominator is 0, and NaN where either input is NaN (nodata).
 
     Input bands are clipped to [0, 1], so for an index the denominator is 0 only when every band in it is 0. That is
     valid data, mostly dark water whose reflectance is <= 0 from atmospheric correction noise, so it gets a value
@@ -79,15 +79,14 @@ def _safe_divide(num: xr.DataArray, den: xr.DataArray, zero_value: float) -> xr.
     Args:
         num: Numerator.
         den: Denominator.
-        zero_value: Result where the denominator is 0, e.g. the index's value for dark water.
+        div_zero_value: Result where the denominator is 0, e.g. the index's value for dark water.
 
     Returns:
-        num / den, zero_value where the denominator is 0, or NaN where either input is NaN.
+        num / den, div_zero_value where the denominator is 0, or NaN where either input is NaN.
     """
     nodata = num.isnull() | den.isnull()
-    # Divide by 1 where the denominator is 0 to avoid inf and divide by zero warnings.
-    zero = den == 0
-    return (num / den.where(~zero, 1)).where(~zero, zero_value).where(~nodata)
+    zero = den == 0  # Usually dark water, which gets div_zero_value.
+    return (num / den.where(~zero)).where(~zero, div_zero_value).where(~nodata)
 
 
 def _calculate_indices(geomad: xr.Dataset) -> xr.Dataset:
