@@ -90,7 +90,7 @@ NON_DEP_COUNTRIES = {k: v for k, v in SIDS_COUNTRIES_AND_CODES.items() if k not 
 GEOMAD_VERSION = "0-4-0"
 # Keep LULC and MODEL versions aligned. TRAINING_DATA can be older when a model only removes features: model 0-2-2
 # reuses training data 0-2-1, which has the features it removed, and the training notebook drops them.
-LULC_VERSION = "0-3-0"
+LULC_VERSION = "0-3-1"  # Just fills in deep water pixels. No retrain/model needed.
 MODEL_VERSION = "0-3-0"
 TRAINING_DATA_VERSION = "0-3-0"
 # TEST_DATA_VERSION is independent of the other versions and changes should be minimised
