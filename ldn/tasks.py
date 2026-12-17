@@ -1,4 +1,4 @@
-"""The tile and year tasks the GeoMAD and LULC workflows run, without those already done."""
+"""The tasks the GeoMAD, LULC and mosaic workflows run, without those already done."""
 
 import logging
 from typing import Literal
@@ -7,11 +7,13 @@ import obstore
 from dep_tools.aws import s3_store
 
 from ldn.grids import get_grid_tiles
+from ldn.mosaic import mosaic_key_stem
 from ldn.pipeline import PrefixedS3ItemPath
 from ldn.utils import (
     BUCKET_REGION,
     SENSOR,
     build_prefix,
+    collection_key,
     get_public_url_base,
     is_bucket_source_coop,
     owner_for_region,
@@ -136,3 +138,40 @@ def make_tasks(
         logger.info("Overwrite enabled, skipping existence check.")
 
     return input_tasks
+
+
+def make_mosaic_tasks(
+    years: list[int],
+    countries: list[str],
+    bucket: str,
+    dataset: Literal["geomad", "lulc"],
+    version: str,
+    overwrite: bool,
+    sensor: str,
+) -> list[dict]:
+    """The country and year mosaic tasks, without those whose STAC item already exists (unless overwrite).
+
+    Args:
+        years: Years to make tasks for.
+        countries: ISO 3166-1 alpha-3 country codes, e.g. ['FJI', 'TON'].
+        bucket: S3 bucket to check for existing outputs.
+        dataset: 'geomad' or 'lulc'.
+        version: The dataset version.
+        overwrite: Keep tasks whose outputs exist.
+        sensor: Sensor name, e.g. 'ls'.
+
+    Returns:
+        Tasks as {'year': year, 'country': code} dicts.
+    """
+    tasks = [{"year": str(year), "country": country} for year in years for country in countries]
+    if overwrite:
+        return tasks
+    existing = _find_stac_items(bucket, collection_key(bucket, sensor, dataset, f"{version}/mosaic/"))
+    remaining = [
+        t
+        for t in tasks
+        if f"{mosaic_key_stem(t['country'], t['year'], dataset, version, bucket, sensor)}.stac-item.json"
+        not in existing
+    ]
+    logger.info(f"Filtered: {len(tasks) - len(remaining)} already exist, {len(remaining)} remaining.")
+    return remaining

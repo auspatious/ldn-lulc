@@ -260,6 +260,29 @@ gee-copy:
 gee-register:
 	python gee/register_gee_assets.py;
 
+###### Country mosaics
+# One COG per band and a STAC item per country and year, clipped to the buffered country. Read from and written next to
+# the bucket's index, e.g. https://data.source.coop/auspatious/lulc-sids/ls_lulc/0-3-0/ls_lulc.parquet.
+
+print-mosaic-tasks-lulc-source-coop:
+	ldn mosaic print-tasks \
+	--years 2020 \
+	--countries all \
+	--dataset lulc \
+	--version 0-3-0 \
+	--bucket $(SOURCE_COOP_BUCKET) \
+	--no-overwrite;
+
+mosaic-lulc-source-coop:
+	ldn mosaic run \
+	--country FJI \
+	--year 2020 \
+	--dataset lulc \
+	--version 0-3-0 \
+	--resolution 120 \
+	--bucket $(SOURCE_COOP_BUCKET) \
+	--no-overwrite;
+
 # Visualisation app.
 viz-install:
 	cd viz && pnpm install;
